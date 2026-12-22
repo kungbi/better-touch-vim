@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Better Touch Vim</string>
+<key>CFBundleIdentifier</key><string>local.vimtouch.editor</string>
+<key>CFBundleName</key><string>Better Touch Vim</string>
+<key>CFBundleDisplayName</key><string>Better Touch Vim</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Icon</string>
+<key>CFBundleShortVersionString</key><string>1.12</string>
+<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAccessibilityUsageDescription</key><string>사용자가 지정한 제스처로 일반 창과 Mission Control의 창을 최소화하거나 닫고 배치하며 단축키를 실행합니다.</string>
+<key>SUFeedURL</key><string>https://github.com/kungbi/better-touch-vim/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>ooOXYLeQuQOkt981mM5qUJl9CAGxfPUJYIepCZOfssc=</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUScheduledCheckInterval</key><integer>86400</integer>
+<key>SUAllowsAutomaticUpdates</key><false/>
+<key>SUEnableSystemProfiling</key><false/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+<key>SUAllowsPackageUpdates</key><false/>
+</dict></plist>

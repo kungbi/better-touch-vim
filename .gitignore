@@ -1,0 +1,22 @@
+# Build artifacts and editor files
+/build/
+*.app/
+/dist/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+.build/
+
+# Local settings, credentials and signing material
+bindings.json
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.p8
+*.mobileprovision
+*.zip
+*.dmg
+*.tar.xz

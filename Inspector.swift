@@ -1,0 +1,161 @@
+import SwiftUI
+
+struct DeviceDrawing:View {
+    @Environment(\.ink) private var ink
+    @ObservedObject var store:Store
+    var body:some View {
+        Canvas {ctx,s in
+            let mouse=store.surface == .mouse
+            let g=store.current, tint=ink.accent
+            for x in stride(from:CGFloat(5),to:s.width,by:13) {
+                for y in stride(from:CGFloat(5),to:s.height,by:13) {
+                    ctx.fill(Path(ellipseIn:CGRect(x:x,y:y,width:1.5,height:1.5)),with:.color(ink.grid))
+                }
+            }
+            let h=min(s.height-20,mouse ? 156:122)
+            let w=mouse ? h*0.61:min(s.width-30,h*1.52)
+            let r=CGRect(x:(s.width-w)/2,y:(s.height-h)/2,width:w,height:h)
+            let outline=Path(roundedRect:r,cornerRadius:mouse ? w*0.46:12)
+            ctx.fill(Path(roundedRect:r.offsetBy(dx:0,dy:2),cornerRadius:mouse ? w*0.46:12),with:.color(ink.muted.opacity(0.32)))
+            ctx.fill(outline,with:.linearGradient(Gradient(colors:ink.devices),startPoint:CGPoint(x:r.midX,y:r.minY),endPoint:CGPoint(x:r.midX,y:r.maxY)))
+            ctx.stroke(outline,with:.color(ink.muted.opacity(0.72)),lineWidth:1.0)
+            if mouse {
+                ctx.fill(Path(roundedRect:CGRect(x:r.midX-6,y:r.maxY-19,width:12,height:3),cornerRadius:1),with:.color(ink.line))
+            }
+            func circle(_ p:CGPoint,_ rad:CGFloat,_ c:Color,_ solid:Bool=true){
+                let path=Path(ellipseIn:CGRect(x:p.x-rad,y:p.y-rad,width:rad*2,height:rad*2))
+                if solid {ctx.fill(path,with:.color(c))} else {ctx.stroke(path,with:.color(c),lineWidth:1.35)}
+            }
+            if !store.live.isEmpty {
+                for touch in store.live {
+                    let p=CGPoint(x:r.minX+r.width*CGFloat(touch.x),y:r.maxY-r.height*CGFloat(touch.y))
+                    circle(p,13,tint.opacity(0.20));circle(p,6,tint)
+                }
+            } else {
+                let horizontal=g.motion == .left || g.motion == .right
+                let dx:CGFloat=g.motion == .left ? -1 : (g.motion == .right ? 1:0)
+                let dy:CGFloat=g.motion == .up ? -1 : (g.motion == .down ? 1:0)
+                let length=mouse ? min(w*0.54,35):CGFloat(54)
+                let step:CGFloat=g.motion == .forceClick ? 29:(mouse && !horizontal ? 18:22)
+                for i in 0..<g.count {
+                    let offset=(CGFloat(i)-CGFloat(g.count-1)/2)*step
+                    let x=r.midX+(horizontal ? 0:offset)-dx*length/2
+                    let y=r.midY+(horizontal ? offset:0)-dy*length/2
+                    let p=CGPoint(x:x,y:y)
+                    if dx != 0 || dy != 0 {
+                        let end=CGPoint(x:x+dx*length,y:y+dy*length)
+                        var track=Path();track.move(to:p);track.addLine(to:end)
+                        for sign:CGFloat in [-1,1] {
+                            track.move(to:end);track.addLine(to:CGPoint(x:end.x-dx*6+sign*dy*5,y:end.y-dy*6+sign*dx*5))
+                        }
+                        ctx.stroke(track,with:.color(tint),style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
+                    }
+                    let fixed=(i==0 && g.motion == .tipRight) || (i==1 && g.motion == .tipLeft)
+                    let color=fixed ? ink.muted:tint
+                    circle(p,9,color.opacity(0.19)); circle(p,4.5,color)
+                    if dx==0 && dy==0 && !fixed {circle(p,9,color,false)}
+                    if g.motion == .forceClick {
+                        circle(p,12,ink.pink.opacity(0.85),false)
+                        circle(p,4,ink.pink)
+                    }
+                    if g.motion == .click {
+                        circle(p,6,color)
+                        if i==1 {
+                            let icon=ctx.resolve(Image(systemName:"cursorarrow.click"))
+                            ctx.draw(icon,at:CGPoint(x:p.x,y:p.y+26))
+                        }
+                    }
+                }
+            }
+        }.accessibilityLabel(store.current.title+" 동작 예시")
+    }
+}
+
+struct Inspector:View {
+    @Environment(\.ink) private var ink
+    @ObservedObject var store:Store
+    var compact:Bool
+    var g:GestureID {store.current}
+    var rule:BindingRule {store.rule(g)}
+    var body:some View {
+        VStack(spacing:0){
+            HStack{
+                Text("제스처 설정").font(.system(size:17,weight:.bold))
+                Spacer()
+                Toggle("",isOn:Binding(get:{rule.enabled && rule.ready},set:{on in
+                    var value=rule;value.enabled=on;store.change(g,value)
+                })).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(!rule.ready)
+                    .help("이 제스처만 켜거나 끄기").accessibilityLabel("선택한 제스처 사용")
+            }.frame(height:51).padding(.horizontal,18)
+            ScrollView {
+                VStack(alignment:.leading,spacing:compact ? 10:16){
+                    device
+                    VStack(alignment:.leading,spacing:7){
+                        Text(g.title).font(.system(size:17,weight:.bold))
+                        Text(g.hint).font(.system(size:13)).lineSpacing(4).foregroundStyle(ink.muted).fixedSize(horizontal:false,vertical:true)
+                    }
+                    Hairline()
+                    VStack(alignment:.leading,spacing:10){
+                        Text("실행 조건").font(.system(size:13,weight:.semibold))
+                        HStack(spacing:6){
+                            ForEach([false,true],id:\.self){on in
+                                Button {
+                                    var value=rule;value.requiresOption=on;store.change(g,value)
+                                } label:{
+                                    Text(on ? "⌥ 누를 때만":"항상").font(.system(size:12,weight:.medium))
+                                        .frame(maxWidth:.infinity,minHeight:32)
+                                        .foregroundStyle(rule.requiresOption==on ? ink.accent:ink.muted)
+                                }.buttonStyle(ChipButton(tint:ink.accent,selected:rule.requiresOption==on,radius:7))
+                            }
+                        }.disabled(!rule.ready).opacity(rule.ready ? 1:0.55)
+                        Text(rule.ready ? "기본 손짓과 겹치면 ⌥ 키 조건을 사용해 보세요." : "동작을 연결하면 조건을 고를 수 있어요.")
+                            .font(.system(size:12)).foregroundStyle(ink.muted).fixedSize(horizontal:false,vertical:true)
+                    }
+                    Hairline()
+                    if g.motion == .forceClick {
+                        VStack(alignment:.leading,spacing:8) {
+                            Label("2단계 압력 · Force Click",systemImage:"circle.circle.fill")
+                                .font(.system(size:13,weight:.semibold)).foregroundStyle(ink.pink)
+                            Text("일반 클릭과 포스 클릭을 모두 등록해도 한 번에 한 동작만 실행돼요.")
+                                .font(.system(size:12)).foregroundStyle(ink.muted).lineSpacing(2)
+                                .fixedSize(horizontal:false,vertical:true)
+                            Text("인식되지 않으면 시스템 설정 → 트랙패드에서 ‘세게 클릭 및 햅틱 피드백’을 확인하세요.")
+                                .font(.system(size:12)).foregroundStyle(ink.muted).lineSpacing(2)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }
+                    } else {
+                        VStack(spacing:9){
+                            HStack{
+                                Text("쓸기 인식 거리").font(.system(size:13,weight:.semibold))
+                                Spacer()
+                                Text("\(Int((store.config[store.surface].distance*100).rounded()))%").font(mono(12,.medium)).foregroundStyle(ink.accent)
+                            }
+                            Slider(value:Binding(get:{store.config[store.surface].distance},set:{store.config[store.surface].distance=$0}),in:0.08...0.32,step:0.01)
+                                .controlSize(.small).accessibilityLabel("기기 전체 쓸기 인식 거리")
+                            HStack {Text("짧게");Spacer();Text("길게")}.font(.system(size:11)).foregroundStyle(ink.muted)
+                        }.help("선택한 기기의 모든 쓸기에 적용돼요.")
+                    }
+                }.padding(.horizontal,18).padding(.bottom,14)
+            }
+            Hairline()
+            HStack(spacing:6) {
+                Circle().fill(store.connected(store.surface) ? ink.success:ink.orange).frame(width:7,height:7)
+                Text(store.surface.title+(store.connected(store.surface) ? " 연결됨":" 연결 확인")).font(.system(size:12)).foregroundStyle(ink.muted)
+                Spacer()
+                Button {store.reconnect()} label:{Image(systemName:"arrow.clockwise")}.buttonStyle(ToolButton()).help("기기 다시 검색").accessibilityLabel("기기 다시 검색")
+            }.padding(.leading,18).padding(.trailing,9).frame(height:43)
+        }.background(ink.surface)
+    }
+    var device:some View {
+        VStack(spacing:0) {
+            DeviceDrawing(store:store).frame(height:compact ? 116:154)
+            HStack {
+                if !store.live.isEmpty {
+                    Label("\(store.live.count)개 감지",systemImage:"waveform").foregroundStyle(ink.accent)
+                } else if store.finding {Text("손짓을 기다리는 중").foregroundStyle(ink.accent)}
+                else {Label("손짓 미리보기",systemImage:"hand.draw").foregroundStyle(ink.muted)}
+            }.font(.system(size:11,weight:.medium)).padding(.bottom,compact ? 6:11)
+        }.background(ink.bg,in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).stroke(store.finding ? ink.accent:ink.line))
+    }
+}
