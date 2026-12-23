@@ -15,7 +15,7 @@ struct Library:View {
             searchBar.padding(.horizontal,14)
             HStack(spacing:2){
                 ForEach([false,true],id:\.self){ all in
-                    let chosen=store.allGestures == all && store.search.isEmpty
+                    let chosen=store.allGestures == all && !store.searching
                     Button {store.showAll(all)} label:{
                         Text(all ? "전체 \(store.surface.gestures.count)" : "등록됨 \(store.registered.count)")
                             .font(.system(size:12,weight:.medium)).foregroundStyle(chosen ? ink.text:ink.muted)
@@ -28,19 +28,34 @@ struct Library:View {
             if store.matches.isEmpty {
                 VStack(spacing:12) {
                     Image(systemName:"magnifyingglass").font(.system(size:23))
-                    Text(store.search.isEmpty ? "등록한 제스처가 없어요":"검색 결과가 없어요")
+                    Text(!store.searching ? "등록한 제스처가 없어요":"검색 결과가 없어요")
                     Button("전체 제스처 보기"){store.showAll(true)}.buttonStyle(.plain).foregroundStyle(ink.accent)
                 }.font(.system(size:13)).foregroundStyle(ink.muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             }else {
                 ScrollViewReader {proxy in
                     ScrollView {
-                        VStack(spacing:4){
-                            ForEach(store.matches){g in
-                                LibraryRow(store:store,g:g).id(g.id)
+                        LazyVStack(spacing:2, pinnedViews:[.sectionHeaders]) {
+                            ForEach(store.groups) { group in
+                                let open = store.isExpanded(group.count)
+                                Section {
+                                    if open {
+                                        ForEach(group.gestures) { g in
+                                            if group.gestures.count > 2 && group.startsNewFamily(g) {
+                                                Hairline().padding(.leading,40).padding(.vertical,3)
+                                            }
+                                            LibraryRow(store:store,g:g).id(g.id)
+                                        }
+                                    }
+                                } header: {
+                                    FingerHeader(group:group, expanded:open, searching:store.searching,
+                                                 current:group.count == store.current.count) {
+                                        store.toggleGroup(group.count)
+                                    }.padding(.vertical,2).background(ink.surface)
+                                }
                             }
                         }.padding(.horizontal,10).padding(.bottom,8)
                     }
-                    .onChange(of:store.current){_,g in proxy.scrollTo(g.id)}
+                    .onChange(of:store.current,initial:true){_,g in proxy.scrollTo(g.id)}
                     .onChange(of:store.allGestures){_,_ in proxy.scrollTo(store.current.id)}
                 }
             }
@@ -59,8 +74,15 @@ struct Library:View {
     var addMenu:some View {
         Menu {
             if store.available.isEmpty {Text("모든 제스처가 등록됐어요")}
-            ForEach(store.available) {g in
-                Button {store.reveal(store.surface,g)} label:{Label(g.title,systemImage:g.motion.icon)}
+            ForEach(store.addGroups) { group in
+                Menu(group.title) {
+                    ForEach(group.gestures) { g in
+                        if group.startsNewFamily(g) { Divider() }
+                        Button {store.reveal(store.surface,g)} label:{
+                            Label(g.motion.label,systemImage:g.motion.icon)
+                        }
+                    }
+                }
             }
         } label:{Image(systemName:"plus").font(.system(size:13,weight:.bold)).frame(width:21,height:22)}
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -73,10 +95,6 @@ struct Library:View {
             TextField("제스처 또는 동작 검색",text:$store.search)
                 .focused($searching).textFieldStyle(.plain).font(.system(size:13))
                 .onSubmit {if let first=store.matches.first {store.reveal(store.surface,first)}}
-                .onChange(of:store.search){_,query in
-                    if !query.isEmpty, !store.matches.contains(store.current),let first=store.matches.first {store.current=first}
-                    if query.isEmpty && !store.rule(store.current).ready {store.allGestures=true}
-                }
                 .onChange(of:searching){_,on in store.focusSearch=on}
                 .onChange(of:store.focusSearch){_,on in searching=on}
             if store.search.isEmpty {Text("⌘F").font(mono(11)).foregroundStyle(ink.muted)}
@@ -85,6 +103,54 @@ struct Library:View {
         .overlay(RoundedRectangle(cornerRadius:8).stroke(searching ? ink.accent:ink.line))
     }
 }
+
+private struct FingerHeader: View {
+    @Environment(\.ink) private var ink
+    let group: FingerGroup
+    let expanded: Bool
+    let searching: Bool
+    let current: Bool
+    let toggle: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Group {
+            if searching {
+                heading
+            } else {
+                Button(action:toggle) { heading }
+                    .buttonStyle(.plain)
+                    .onHover { hover = $0 }
+                    .accessibilityValue(expanded ? "펼쳐짐" : "접힘")
+            }
+        }
+        .accessibilityLabel("\(group.title) 제스처 \(group.gestures.count)개")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var heading: some View {
+        HStack(spacing:8) {
+            if !searching {
+                Image(systemName:expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size:10,weight:.bold)).frame(width:12)
+                    .foregroundStyle(ink.muted)
+            }
+            Text(group.title).font(.system(size:13,weight:.bold))
+            HStack(spacing:3) {
+                ForEach(0..<group.count,id:\.self) { _ in
+                    Circle().fill(current ? ink.accent : ink.muted).frame(width:5,height:5)
+                }
+            }.accessibilityHidden(true)
+            Spacer()
+            Text("\(group.gestures.count)개").font(.system(size:11,weight:.medium))
+                .foregroundStyle(ink.muted)
+        }
+        .padding(.horizontal,10).frame(height:32)
+        .background(RoundedRectangle(cornerRadius:7).fill(hover && !searching ? ink.raised : ink.bg))
+        .contentShape(Rectangle())
+    }
+}
+
 struct LibraryRow:View {
     @Environment(\.ink) private var ink
     @ObservedObject var store:Store
@@ -102,11 +168,13 @@ struct LibraryRow:View {
         let selected=g==store.current, detected=store.lastID==g.id
         Button {store.choose(g)} label:{
             HStack(spacing:8){
-                Image(systemName:g.motion.icon).font(.system(size:16,weight:.semibold)).frame(width:32,height:32)
+                Image(systemName:g.motion.icon).font(.system(size:b.ready ? 15:13,weight:.semibold)).frame(width:28,height:b.ready ? 28:24)
                     .foregroundStyle(tint).background(RoundedRectangle(cornerRadius:9).fill(tint.opacity(0.105)))
                 VStack(alignment:.leading,spacing:4) {
-                    Text(g.title).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.83).allowsTightening(true)
-                    Text((b.requiresOption ? "⌥  ":"")+b.title).font(.system(size:12)).foregroundStyle(selected ? (ink.dracula ? ink.text:ink.accent):ink.muted).lineLimit(1)
+                    Text(g.motion.label).font(.system(size:13,weight:b.ready ? .semibold:.medium)).lineLimit(1).minimumScaleFactor(0.83).allowsTightening(true)
+                    if b.ready {
+                        Text((b.requiresOption ? "⌥  ":"")+b.title).font(.system(size:12)).foregroundStyle(selected ? (ink.dracula ? ink.text:ink.accent):ink.muted).lineLimit(1)
+                    }
                 }
                 .layoutPriority(1)
                 Spacer(minLength:1)
@@ -114,15 +182,15 @@ struct LibraryRow:View {
                 else if !b.ready {Image(systemName:"plus").foregroundStyle(ink.muted)}
                 else if !b.enabled {Text("끔").font(.system(size:11)).foregroundStyle(ink.orange)}
                 else if selected {Image(systemName:"chevron.right").font(.system(size:10,weight:.bold)).foregroundStyle(ink.accent)}
-            }.padding(.horizontal,9).frame(maxWidth:.infinity,minHeight:58)
+            }.padding(.leading,13).padding(.trailing,10).frame(maxWidth:.infinity,minHeight:b.ready ? 52:33)
             .background(RoundedRectangle(cornerRadius:10).fill(detected ? ink.accent.opacity(0.24):selected ? (ink.dracula ? ink.selection:ink.accent.opacity(0.135)):hover ? ink.raised:Color.clear))
             .overlay(alignment:.leading) {
-                if ink.dracula && selected {Capsule().fill(ink.accent).frame(width:3,height:32)}
+                if ink.dracula && selected {Capsule().fill(ink.accent).frame(width:3,height:b.ready ? 32:20)}
             }
             .overlay(RoundedRectangle(cornerRadius:10).stroke(selected ? ink.accent.opacity(0.27):Color.clear))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{hover=$0}
-        .accessibilityLabel(g.title+" "+b.title)
+        .accessibilityLabel("\(g.count)손가락 \(g.motion.label) \(b.title)")
         .contextMenu {
             Button("동작 편집"){store.choose(g)}
             Button("단축키 지정…"){store.choose(g);store.assign(.shortcut)}

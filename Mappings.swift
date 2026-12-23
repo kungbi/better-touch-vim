@@ -7,20 +7,52 @@ enum Surface: Int, CaseIterable, Identifiable {
     var icon: String { self == .pad ? "rectangle" : "computermouse" }
     var file: String { self == .pad ? "trackpad" : "magic_mouse" }
     var gestures: [GestureID] {
-        let counts = self == .pad ? [3,4,2] : [2,3]
-        var result = counts.flatMap { count -> [GestureID] in
-            var motions = Motion.basic
-            if count == 3 {motions.append(.click)}
-            if self == .pad {motions.append(.forceClick)}
-            return motions.map {GestureID(count,$0)}
+        self == .pad ? Self.padGestures : Self.mouseGestures
+    }
+    private static let padGestures = catalog(for: .pad)
+    private static let mouseGestures = catalog(for: .mouse)
+
+    // Keep the same order in the sidebar, the add menu, search and keyboard navigation.
+    private static func catalog(for device: Surface) -> [GestureID] {
+        let counts = device == .pad ? 1...4 : 2...3
+        return counts.flatMap { count in
+            var motions: [Motion] = []
+            if count == 3 { motions.append(.click) }
+            if device == .pad { motions.append(.forceClick) }
+            if count >= 2 { motions += [.tap, .left, .right, .up, .down] }
+            if count == 2 { motions += [.tipLeft, .tipRight] }
+            return motions.map { GestureID(count, $0) }
         }
-        if self == .pad {result.append(GestureID(1,.forceClick))}
-        return result + [GestureID(2,.tipLeft),GestureID(2,.tipRight)]
     }
 }
+
+struct FingerGroup: Identifiable {
+    let count: Int
+    let gestures: [GestureID]
+    var id: Int { count }
+    var title: String { "\(count)손가락" }
+
+    static func grouped(_ gestures: [GestureID]) -> [FingerGroup] {
+        let groups = Dictionary(grouping: gestures, by: \.count)
+        return groups.map { FingerGroup(count: $0.key, gestures: $0.value) }.sorted { $0.count < $1.count }
+    }
+
+    func startsNewFamily(_ gesture: GestureID) -> Bool {
+        guard let index = gestures.firstIndex(of: gesture), index > 0 else { return false }
+        return gestures[index - 1].motion.family != gesture.motion.family
+    }
+}
+
 enum Motion: String, Codable {
     case tap, click, forceClick, left, right, up, down, tipLeft, tipRight
-    static let basic: [Self] = [.left,.right,.up,.down,.tap]
+    enum Family { case press, swipe, tipTap }
+    var family: Family {
+        switch self {
+        case .tap, .click, .forceClick: return .press
+        case .left, .right, .up, .down: return .swipe
+        case .tipLeft, .tipRight: return .tipTap
+        }
+    }
     var label: String {
         switch self {
         case .left: return "왼쪽 쓸기"

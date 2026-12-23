@@ -213,7 +213,57 @@ enum Tests {
         }
         print("PASS Force Click (1...4), discovery, pressure-only passthrough, hold, drag, single dispatch, mouse isolation")
     }
+    static func groupedLibrary() {
+        let store = Store(preview:true)
+        for s in Surface.allCases {
+            store.select(s)
+            let counts = s == .pad ? [1,2,3,4] : [2,3]
+            precondition(store.groups.isEmpty && store.addGroups.map(\.count) == counts)
+            store.showAll(true)
+            precondition(store.groups.map(\.count) == counts)
+            precondition(store.groups.flatMap(\.gestures) == s.gestures)
+            precondition(store.groups.map { $0.gestures.count } == (s == .pad ? [1,8,7,6] : [7,6]))
+            precondition(store.groups.filter { store.isExpanded($0.count) }.map(\.count) == [store.current.count])
+            let same = store.config
+            store.choose(GestureID(2,.tipRight))
+            store.move(1)
+            precondition(store.current == GestureID(3,.click) && store.isExpanded(3))
+            store.toggleGroup(3)
+            precondition(!store.isExpanded(3))
+            store.search = "3손가락 쓸기"
+            precondition(store.groups.map(\.count) == [3] && store.isExpanded(3) && store.matches.count == 4)
+            store.search = "세 손가락 쓸기"
+            precondition(store.matches.count == 4 && store.current == GestureID(3,.left))
+            store.search = "2손가락 팁탭"
+            precondition(store.matches == [GestureID(2,.tipLeft), GestureID(2,.tipRight)])
+            store.search = ""
+            precondition(store.isExpanded(2))
+            if store.isExpanded(3) { store.toggleGroup(3) }
+            store.reveal(s, GestureID(3,.click))
+            precondition(store.isExpanded(3) && store.config == same)
+            store.assign(.closeHovered)
+            store.choose(GestureID(3,.down))
+            store.assign(.minimizeHovered)
+            store.showAll(false)
+            precondition(store.groups.count == 1 && store.groups[0].gestures.map(\.motion) == [.click,.down])
+            precondition(store.addGroups.flatMap(\.gestures) == s.gestures.filter { !store.registered.contains($0) })
+            let registered = store.config
+            store.toggleGroup(3)
+            precondition(!store.isExpanded(3) && store.config == registered)
+            store.showAll(true)
+            precondition(store.isExpanded(3))
+            store.showAll(false)
+            store.move(-1)
+            precondition(store.isExpanded(3) && store.current.motion == .click)
+            store.assign(.none)
+            precondition(store.registered == [GestureID(3,.down)])
+            store.undo()
+            precondition(store.config == registered && store.isExpanded(3))
+        }
+        print("PASS finger groups, add menu, disclosure, search, keyboard traversal and unchanged bindings")
+    }
     static func render(){
+        groupedLibrary()
         clicks()
         forceClicks()
         NSApp.appearance=NSAppearance(named:.darkAqua)
@@ -289,6 +339,12 @@ enum Tests {
         host.layoutSubtreeIfNeeded()
         host.cacheDisplay(in:host.bounds,to:bitmap)
         try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/minimize.png"))
+        store.showAll(true)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.2))
+        host.layoutSubtreeIfNeeded()
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/groups.png"))
+        store.showAll(false)
         store.undo()
         store.showAll(false)
         precondition(store.registered.count == 1 && store.current == GestureID(3,.click))
@@ -302,7 +358,7 @@ enum Tests {
         precondition(store.rule(store.current).action == .closeHovered)
         store.showAll(true)
         store.move(1)
-        precondition(store.current==GestureID(2,.tipLeft))
+        precondition(store.current==GestureID(3,.tap))
         store.showAll(false)
         precondition(store.current==GestureID(3,.click))
         RunLoop.current.run(until:Date().addingTimeInterval(0.2))
@@ -316,10 +372,14 @@ enum Tests {
         store.process(.pad,[],10.17)
         precondition(!store.finding && store.surface == .pad && store.current == GestureID(2,.up) && store.allGestures)
         store.reveal(.pad,GestureID(3,.forceClick))
-        store.search="포스 클릭"
         store.trusted=true
         store.clickReady=true
         store.message="포스 클릭  ·  원하는 손가락 수를 고른 뒤 동작을 연결하세요."
+        RunLoop.current.run(until:Date().addingTimeInterval(0.2))
+        host.layoutSubtreeIfNeeded()
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/pad-groups.png"))
+        store.search="포스 클릭"
         precondition(store.matches.count == 4 && store.registered.isEmpty)
         RunLoop.current.run(until:Date().addingTimeInterval(0.25))
         host.layoutSubtreeIfNeeded()

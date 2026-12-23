@@ -35,7 +35,23 @@ final class Store: ObservableObject {
     @Published var lastID:String?
     @Published var error:String?
     @Published var previous:Preferences?
-    @Published var search=""
+    @Published var search="" {
+        didSet {
+            if searching {
+                let results = matches
+                if !results.contains(current), let first = results.first { current = first }
+            } else if oldValue.contains(where: { !$0.isWhitespace }) {
+                if !rule(current).ready { allGestures=true }
+                expandCurrentGroup()
+            }
+        }
+    }
+    // Folding is an editor preference for the session, never an input filter.
+    private struct Scope: Hashable {
+        let surface: Surface
+        let all: Bool
+    }
+    @Published private var openGroups: [Scope: Set<Int>] = [:]
     @Published var allGestures=false
     @Published var finding=false
     @Published var focusSearch=false
@@ -163,13 +179,40 @@ final class Store: ObservableObject {
     }
     var registered:[GestureID] { surface.gestures.filter{rule($0).ready} }
     var available:[GestureID] { surface.gestures.filter{!rule($0).ready} }
+    var searching: Bool { search.contains { !$0.isWhitespace } }
+    var groups: [FingerGroup] { FingerGroup.grouped(matches) }
+    var addGroups: [FingerGroup] { FingerGroup.grouped(available) }
+
+    private var expanded: Set<Int> {
+        get {
+            let scope = Scope(surface: surface, all: allGestures)
+            if let counts = openGroups[scope] { return counts }
+            return allGestures ? [current.count] : Set(surface.gestures.map(\.count))
+        }
+        set { openGroups[Scope(surface: surface, all: allGestures)] = newValue }
+    }
+    func isExpanded(_ count: Int) -> Bool { searching || expanded.contains(count) }
+    func toggleGroup(_ count: Int) {
+        guard !searching else { return }
+        if isExpanded(count) { expanded.remove(count) }
+        else { expanded.insert(count) }
+    }
+    private func expandCurrentGroup() {
+        if !isExpanded(current.count) { expanded.insert(current.count) }
+    }
+
     var matches:[GestureID] {
-        let q=search.filter{!$0.isWhitespace}.lowercased()
+        var q=search.filter{!$0.isWhitespace}.lowercased()
         if q.isEmpty { return allGestures ? surface.gestures : registered }
+        for (index, name) in ["한","두","세","네"].enumerated() where q.hasPrefix(name+"손가락") {
+            q = String(index + 1) + q.dropFirst()
+        }
         return surface.gestures.filter{ g in
             let extra = g.motion == .forceClick ? "forceclick세게클릭강하게클릭" : ""
-            let text=g.title+rule(g).title+g.id+extra
-            return text.filter{!$0.isWhitespace}.lowercased().contains(q)
+            let group = "\(g.count)손가락"
+            let kind = g.motion.family == .swipe ? "쓸기" : g.tip ? "팁탭" : g.motion.label
+            let labels = [group + g.motion.label, group + kind, rule(g).title, g.id, extra]
+            return labels.contains { $0.filter { !$0.isWhitespace }.lowercased().contains(q) }
         }
     }
     func select(_ device:Surface){
@@ -179,9 +222,9 @@ final class Store: ObservableObject {
         surface=device
         let initial=device == .pad ? GestureID(3,.left):GestureID(2,.tipLeft)
         let saved=selection[device] ?? initial
-        current=allGestures || rule(saved).ready ? saved : registered.first ?? initial
         allGestures=false
-        if !rule(current).ready { current=registered.first ?? initial }
+        current=rule(saved).ready ? saved : registered.first ?? initial
+        expandCurrentGroup()
         live=[]; lastID=nil; recording=false
     }
     func choose(_ g:GestureID) {
@@ -189,10 +232,12 @@ final class Store: ObservableObject {
         endFind();focusSearch=false
         if !rule(g).ready {allGestures=true}
         current=g
+        expandCurrentGroup()
     }
     func showAll(_ all:Bool) {
         search="";focusSearch=false;allGestures=all
         if !all && !rule(current).ready,let first=registered.first {current=first}
+        expandCurrentGroup()
     }
     func move(_ n:Int) {
         let list=matches
@@ -218,8 +263,8 @@ final class Store: ObservableObject {
         guard surface.gestures.contains(g),rule(g) != b else {return}
         lastSelection=(surface,g); previous=config
         config[surface].mappings[g.id]=b.ready ? b:nil
-        if !b.ready && !allGestures && current==g {current=registered.first ?? g}
-        if !search.isEmpty && !matches.contains(g) {search="";allGestures=true}
+        if !b.ready && !allGestures && current==g {current=registered.first ?? g; expandCurrentGroup()}
+        if searching && !matches.contains(g) {search="";allGestures=true;expandCurrentGroup()}
         if error==nil {message="저장됨  ·  "+g.title+"  →  "+(b.ready ? b.title:"연결 해제")}
     }
     func assign(_ action:Command) {
