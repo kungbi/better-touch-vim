@@ -1,5 +1,35 @@
 import SwiftUI
 
+private enum ActionPage: String, CaseIterable {
+    case windows = "창 관리", layout = "화면 분할", navigation = "탭·이동", tools = "편집·도구"
+
+    var sections: [(title:String, items:[Command])] {
+        switch self {
+        case .windows:
+            return [("창 배치", [.left,.right,.top,.bottom,.maximize,.restore,.center,.fullScreen]),
+                    ("최소화", [.minimizeHovered,.minimize]),
+                    ("닫기", [.closeHovered,.closeFocused]),
+                    ("앱과 창 전환", [.previous,.cycle,.desktop,.expose])]
+        case .layout:
+            return [("모서리 ¼", [.topLeft,.topRight,.bottomLeft,.bottomRight]),
+                    ("세로 ⅓", [.leftThird,.centerThird,.rightThird]),
+                    ("세로 ⅔", [.leftTwoThirds,.rightTwoThirds]),
+                    ("다른 모니터로 창 이동", [.previousDisplay,.nextDisplay])]
+        case .navigation:
+            return [("탭", [.previousTab,.nextTab,.newTab,.reopenTab]),
+                    ("웹 탐색", [.goBack,.goForward,.reload,.addressBar]),
+                    ("데스크탑과 앱", [.spaceLeft,.spaceRight,.hideApp])]
+        case .tools:
+            return [("편집", [.copy,.paste,.cut,.selectAll,.undo,.redo,.find,.save]),
+                    ("시스템 도구", [.spotlight,.captureRegion,.captureTools,.emoji])]
+        }
+    }
+
+    static func containing(_ action:Command) -> ActionPage? {
+        allCases.first { page in page.sections.contains { $0.items.contains(action) } }
+    }
+}
+
 extension Command {
     var compact:String {
         switch self {
@@ -10,27 +40,6 @@ extension Command {
         case .center:return "가운데"
         case .maximize:return "최대화"
         default:return name
-        }
-    }
-    var detail:String {
-        switch self {
-        case .closeHovered:return "일반 창이나 Mission Control 미리보기 위에서 닫아요."
-        case .closeFocused:return "현재 활성 창의 닫기 버튼을 눌러요."
-        case .left:return "활성 창을 화면 왼쪽 절반에 맞춰요."
-        case .right:return "활성 창을 화면 오른쪽 절반에 맞춰요."
-        case .top:return "화면 위쪽 절반을 채워요."
-        case .bottom:return "화면 아래쪽 절반을 채워요."
-        case .restore:return "배치하기 전의 위치와 크기로 돌려요."
-        case .minimize:return "활성 창을 Dock으로 내려요."
-        case .minimizeHovered:return "포인터가 가리키는 창만 Dock으로 내려요. Mission Control에서도 쓸 수 있어요."
-        case .maximize:return "메뉴 막대와 Dock을 제외한 영역을 채워요."
-        case .center:return "창을 현재 화면 가운데로 옮겨요."
-        case .previous:return "마지막으로 사용한 앱으로 전환해요."
-        case .desktop:return "Mission Control에서 열려 있는 창을 봐요."
-        case .cycle:return "같은 앱에서 다음 창으로 전환해요."
-        case .expose:return "사용 중인 앱의 창을 모아 봐요."
-        case .shortcut:return "현재 사용 중인 앱에 키 조합을 보내요."
-        case .none:return "아래에서 동작을 선택하거나 단축키를 지정하세요."
         }
     }
 }
@@ -74,11 +83,14 @@ struct WindowPreview:View {
                 }
             }
             switch action {
-            case .left:pane(0.04,0.07,0.44,0.86)
-            case .right:pane(0.52,0.07,0.44,0.86)
-            case .top:pane(0.04,0.07,0.92,0.40)
-            case .bottom:pane(0.04,0.53,0.92,0.40)
-            case .maximize:pane(0.04,0.07,0.92,0.86)
+            case .left,.right,.top,.bottom,.maximize,.topLeft,.topRight,.bottomLeft,.bottomRight,
+                 .leftThird,.centerThird,.rightThird,.leftTwoThirds,.rightTwoThirds:
+                let tile=Actions.target(action,.zero,CGRect(x:0,y:0,width:120,height:120))
+                pane(0.04+tile.minX*0.008,0.07+tile.minY*0.0077,tile.width*0.008-0.04,tile.height*0.0077-0.064)
+            case .previousDisplay,.nextDisplay:
+                pane(0.04,0.23,0.4,0.54,action == .previousDisplay)
+                pane(0.56,0.23,0.4,0.54,action == .nextDisplay)
+                ctx.draw(Image(systemName:action == .previousDisplay ? "arrow.left":"arrow.right"),at:CGPoint(x:w/2,y:h/2))
             case .center:pane(0.22,0.21,0.56,0.58)
             case .minimize,.minimizeHovered:
                 pane(0.10,0.12,0.58,0.54,false)
@@ -97,7 +109,13 @@ struct WindowPreview:View {
                 let dot=CGRect(x:w*0.17+2,y:h*0.17+2,width:8,height:8)
                 ctx.fill(Path(ellipseIn:dot),with:.color(ink.red))
                 ctx.draw(Image(systemName:action == .closeHovered ? "cursorarrow":"xmark.circle"),at:CGPoint(x:w/2,y:h/2))
-            case .none,.shortcut:break
+            case .none:break
+            default:
+                let center=CGPoint(x:w/2,y:h/2)
+                ctx.fill(Path(ellipseIn:CGRect(x:center.x-20,y:center.y-20,width:40,height:40)),with:.color(ink.surface.opacity(0.9)))
+                var symbol=ctx.resolve(Image(systemName:action.icon))
+                symbol.shading = .color(tint)
+                ctx.draw(symbol,at:center)
             }
         }.clipShape(RoundedRectangle(cornerRadius:8))
         .overlay(RoundedRectangle(cornerRadius:8).stroke(Color.white.opacity(0.26),lineWidth:1))
@@ -110,6 +128,7 @@ struct ActionBrowser:View {
     @Environment(\.ink) private var ink
     @ObservedObject var store:Store
     var compact:Bool
+    @State private var page:ActionPage = .windows
     var b:BindingRule { store.rule(store.current) }
     var body:some View {
         VStack(spacing:0){
@@ -121,19 +140,30 @@ struct ActionBrowser:View {
                 Button {store.assign(.none)} label:{Image(systemName:"trash").font(.system(size:13))}
                     .buttonStyle(ToolButton()).disabled(!b.ready).opacity(b.ready ? 1:0.45).accessibilityLabel("연결 해제").help("이 제스처의 연결 해제")
             }.padding(.horizontal,19).frame(height:51)
+            VStack(spacing:compact ? 8:12) {
+                summary
+                Picker("동작 분류",selection:$page) {
+                    ForEach(ActionPage.allCases,id:\.self) { tab in Text(tab.rawValue).tag(tab) }
+                }.pickerStyle(.segmented).labelsHidden()
+            }.frame(maxWidth:610).padding(.horizontal,20).padding(.bottom,10)
             ScrollView {
                 VStack(alignment:.leading,spacing:compact ? 10:13){
-                    summary
-                    group("창 배치",[.left,.right,.top,.bottom,.maximize,.restore,.center],ink.accent)
-                    VStack(spacing:8) {
-                        windowActions([.minimizeHovered,.minimize],tint:ink.orange)
-                        windowActions([.closeHovered,.closeFocused],tint:ink.pink)
+                    ForEach(page.sections, id:\.title) { section in
+                        if section.items.first == .minimizeHovered {
+                            windowActions(section.items,tint:ink.orange)
+                        } else if section.items.first == .closeHovered {
+                            windowActions(section.items,tint:ink.pink)
+                        } else {
+                            group(section.title,section.items,page == .windows || page == .layout ? ink.accent:ink.blue)
+                        }
                     }
-                    group("앱과 창 전환",[.previous,.cycle,.desktop,.expose],ink.dracula ? ink.blue:ink.lilac)
-                    shortcut
-                }.frame(maxWidth:610).padding(.horizontal,20).padding(.bottom,compact ? 12:20).padding(.top,2).frame(maxWidth:.infinity)
-            }
+                }.frame(maxWidth:610).padding(.horizontal,20).padding(.vertical,4).frame(maxWidth:.infinity)
+            }.id(page)
+            shortcut.frame(maxWidth:610).padding(.horizontal,20).padding(.vertical,compact ? 8:12)
         }.background(ink.bg)
+        .onChange(of:[store.surface.file,store.current.id,b.action.id],initial:true) { _,_ in
+            if let selected=ActionPage.containing(b.action) { page=selected }
+        }
     }
     var summary:some View {
         HStack(spacing:16){
@@ -164,9 +194,7 @@ struct ActionBrowser:View {
                 let selected=b.action==command
                 Button {store.assign(command)} label:{
                     VStack(spacing:compact ? 5:8){
-                        Image(systemName:command.icon).font(.system(size:21,weight:.medium))
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(selected ? ink.accent:color).frame(height:23)
+                        actionIcon(command,tint:selected ? ink.accent:color).frame(height:23)
                         Text(command.compact).font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.85)
                             .foregroundStyle(selected ? ink.accent:ink.text)
                     }.frame(maxWidth:.infinity,minHeight:compact ? 58:68)
@@ -179,6 +207,19 @@ struct ActionBrowser:View {
                 }.buttonStyle(ChipButton(tint:selected ? ink.accent:color,selected:selected,radius:10))
                     .help(command.detail).accessibilityLabel(command.name).accessibilityValue(selected ? "선택됨":"")
             }
+        }
+    }
+    @ViewBuilder private func actionIcon(_ command:Command,tint:Color)->some View {
+        if page == .layout && command != .previousDisplay && command != .nextDisplay {
+            Canvas { context, size in
+                let frame=CGRect(origin:.zero,size:size).insetBy(dx:1,dy:1)
+                let tile=Actions.target(command,.zero,frame).insetBy(dx:1.5,dy:1.5)
+                context.stroke(Path(roundedRect:frame,cornerRadius:3),with:.color(tint.opacity(0.7)),lineWidth:1.5)
+                context.fill(Path(roundedRect:tile,cornerRadius:1.5),with:.color(tint))
+            }.frame(width:32,height:22)
+        } else {
+            Image(systemName:command.icon).font(.system(size:21,weight:.medium))
+                .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
         }
     }
     func windowActions(_ items:[Command],tint:Color)->some View {

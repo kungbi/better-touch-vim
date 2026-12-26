@@ -45,7 +45,7 @@ enum Tests {
         precondition(push(a,2)==nil && push([],2.12)==GestureID(3,.tap))
         precondition(push(a,3,true)==nil && push([],3.1)==nil)
         precondition(push([a[0],a[1]],4)==nil)
-        precondition(push([Point(1,0,0.5),Point(2,0.65,0.5)],4.1)==nil && push([],4.15)==nil)
+        precondition(push([Point(1,0,0.5),Point(2,0.65,0.5)],4.1)==GestureID(2,.spread) && push([],4.15)==nil)
         for side in [0,1] {
             d=Detector()
             _=push([a[side]],5);_=push([a[0],a[1]],5.11);_=push([a[side]],5.2)
@@ -217,12 +217,12 @@ enum Tests {
         let store = Store(preview:true)
         for s in Surface.allCases {
             store.select(s)
-            let counts = s == .pad ? [1,2,3,4] : [2,3]
+            let counts = s == .pad ? [1,2,3,4,5] : [2,3]
             precondition(store.groups.isEmpty && store.addGroups.map(\.count) == counts)
             store.showAll(true)
             precondition(store.groups.map(\.count) == counts)
             precondition(store.groups.flatMap(\.gestures) == s.gestures)
-            precondition(store.groups.map { $0.gestures.count } == (s == .pad ? [1,8,7,6] : [7,6]))
+            precondition(store.groups.map { $0.gestures.count } == (s == .pad ? [1,17,14,13,12] : [12,11]))
             precondition(store.groups.filter { store.isExpanded($0.count) }.map(\.count) == [store.current.count])
             let same = store.config
             store.choose(GestureID(2,.tipRight))
@@ -231,9 +231,9 @@ enum Tests {
             store.toggleGroup(3)
             precondition(!store.isExpanded(3))
             store.search = "3손가락 쓸기"
-            precondition(store.groups.map(\.count) == [3] && store.isExpanded(3) && store.matches.count == 4)
+            precondition(store.groups.map(\.count) == [3] && store.isExpanded(3) && store.matches.count == 8)
             store.search = "세 손가락 쓸기"
-            precondition(store.matches.count == 4 && store.current == GestureID(3,.left))
+            precondition(store.matches.count == 8 && store.current == GestureID(3,.left))
             store.search = "2손가락 팁탭"
             precondition(store.matches == [GestureID(2,.tipLeft), GestureID(2,.tipRight)])
             store.search = ""
@@ -273,7 +273,7 @@ enum Tests {
         store.search="오른쪽"
         precondition(store.matches.contains(GestureID(2,.right)))
         store.search="";store.showAll(true)
-        precondition(store.matches.count == 22 && Surface.mouse.gestures.count==13)
+        precondition(store.matches.count == 57 && Surface.mouse.gestures.count==23)
         store.search="force click"
         precondition(store.matches.count==4)
         store.search=""

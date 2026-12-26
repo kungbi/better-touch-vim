@@ -21,7 +21,21 @@ final class Actions {
     }
     static func target(_ cmd:Command, _ r:CGRect, _ bounds:CGRect)->CGRect {
         let half=floor(bounds.width/2), tall=floor(bounds.height/2)
+        let third=floor(bounds.width/3), twoThirds=floor(2*bounds.width/3)
+        func columns(_ start:CGFloat, _ end:CGFloat)->CGRect {
+            CGRect(x:bounds.minX+start,y:bounds.minY,width:end-start,height:bounds.height)
+        }
         switch cmd {
+        case .topLeft, .topRight, .bottomLeft, .bottomRight:
+            let right = cmd == .topRight || cmd == .bottomRight
+            let bottom = cmd == .bottomLeft || cmd == .bottomRight
+            return CGRect(x:bounds.minX+(right ? half:0), y:bounds.minY+(bottom ? tall:0),
+                          width:right ? bounds.width-half:half, height:bottom ? bounds.height-tall:tall)
+        case .leftThird: return columns(0,third)
+        case .centerThird: return columns(third,twoThirds)
+        case .rightThird: return columns(twoThirds,bounds.width)
+        case .leftTwoThirds: return columns(0,twoThirds)
+        case .rightTwoThirds: return columns(third,bounds.width)
         case .left: return CGRect(x:bounds.minX,y:bounds.minY,width:half,height:bounds.height)
         case .right: return CGRect(x:bounds.minX+half,y:bounds.minY,width:bounds.width-half,height:bounds.height)
         case .top: return CGRect(x:bounds.minX,y:bounds.minY,width:bounds.width,height:tall)
@@ -29,8 +43,21 @@ final class Actions {
         case .center:
             let w=min(bounds.width,r.width),h=min(bounds.height,r.height)
             return CGRect(x:floor(bounds.midX-w/2),y:floor(bounds.midY-h/2),width:w,height:h)
-        default: return bounds
+        case .maximize: return bounds
+        default: return r
         }
+    }
+    // Preserve relative position and size even when the displays have different resolutions.
+    private static func transfer(_ window:CGRect, from source:CGRect, to destination:CGRect)->CGRect {
+        func axis(_ origin:CGFloat,_ size:CGFloat,_ start:CGFloat,_ length:CGFloat,_ dest:CGFloat,_ span:CGFloat) -> (CGFloat,CGFloat) {
+            let scale=span/length
+            let width=min(span,max(1,(size*scale).rounded()))
+            let offset=min(span-width,max(0,((origin-start)*scale).rounded()))
+            return (dest+offset,width)
+        }
+        let (x,w)=axis(window.minX,window.width,source.minX,source.width,destination.minX,destination.width)
+        let (y,h)=axis(window.minY,window.height,source.minY,source.height,destination.minY,destination.height)
+        return CGRect(x:x,y:y,width:w,height:h)
     }
     private func send(_ key:UInt16,_ flags:CGEventFlags)->String? {
         guard let down=CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:true),
@@ -133,6 +160,7 @@ final class Actions {
             return app.activate(options:[]) ? nil:"이전 앱을 열 수 없어요."
         }
         guard AXIsProcessTrusted() else{return "다른 앱을 제어하려면 권한을 허용하세요."}
+        if let (key,flags)=rule.action.preset {return send(key,flags)}
         switch rule.action {
         case .cycle: return send(50,.maskCommand)
         case .desktop: return send(126,[.maskControl,.maskSecondaryFn])
@@ -156,15 +184,28 @@ final class Actions {
               AXValueGetValue(p as! AXValue,.cgPoint,&pos),AXValueGetValue(z as! AXValue,.cgSize,&size),
               let root=NSScreen.screens.first else {return "창 위치를 읽지 못했어요."}
         let old=CGRect(origin:pos,size:size)
-        let screens=NSScreen.screens.map { screen -> CGRect in
+        let rootHeight: CGFloat = root.frame.maxY
+        var screens: [CGRect] = []
+        for screen in NSScreen.screens {
             let f=screen.visibleFrame
-            return CGRect(x:f.minX,y:root.frame.maxY-f.maxY,width:f.width,height:f.height)
+            if !f.isEmpty {
+                screens.append(CGRect(x:f.minX,y:rootHeight-f.maxY,width:f.width,height:f.height))
+            }
+        }
+        screens.sort { a,b in
+            a.minX == b.minX ? a.minY < b.minY : a.minX < b.minX
         }
         func overlap(_ frame:CGRect)->CGFloat {let part=frame.intersection(old); return part.isNull ? 0:part.width*part.height}
-        guard let bounds=screens.max(by:{overlap($0)<overlap($1)}) else{return "화면을 찾지 못했어요."}
+        guard let screen=screens.indices.max(by:{overlap(screens[$0])<overlap(screens[$1])}) else{return "화면을 찾지 못했어요."}
+        let bounds=screens[screen]
         let index=saved.firstIndex{ CFEqual($0.0,win) }
         var target=Self.target(rule.action,old,bounds)
-        if rule.action == .restore {
+        if rule.action == .previousDisplay || rule.action == .nextDisplay {
+            guard screens.count>1 else {return "창을 옮길 다른 모니터가 없어요."}
+            let offset=rule.action == .nextDisplay ? 1 : -1
+            let next=(screen+offset+screens.count)%screens.count
+            target=Self.transfer(old,from:bounds,to:screens[next])
+        } else if rule.action == .restore {
             guard let index else{return "이 창에 저장한 이전 크기가 없어요."}
             target=saved[index].1
             if !screens.contains(where:{$0.intersects(target)}) {target=Self.target(.center,target,bounds)}

@@ -204,14 +204,15 @@ final class Store: ObservableObject {
     var matches:[GestureID] {
         var q=search.filter{!$0.isWhitespace}.lowercased()
         if q.isEmpty { return allGestures ? surface.gestures : registered }
-        for (index, name) in ["한","두","세","네"].enumerated() where q.hasPrefix(name+"손가락") {
-            q = String(index + 1) + q.dropFirst()
+        for (index, name) in ["한","두","세","네","다섯"].enumerated() where q.hasPrefix(name+"손가락") {
+            q = String(index + 1) + q.dropFirst(name.count)
         }
         return surface.gestures.filter{ g in
-            let extra = g.motion == .forceClick ? "forceclick세게클릭강하게클릭" : ""
             let group = "\(g.count)손가락"
-            let kind = g.motion.family == .swipe ? "쓸기" : g.tip ? "팁탭" : g.motion.label
-            let labels = [group + g.motion.label, group + kind, rule(g).title, g.id, extra]
+            let swipe = g.motion.family == .swipe || g.motion.family == .diagonal
+            let kind = swipe ? "쓸기" : g.tip ? "팁탭" : g.motion.label
+            let labels = [group + g.motion.label, group + kind, rule(g).title, g.id] +
+                g.motion.keywords.split(separator:" ").map { group + $0 }
             return labels.contains { $0.filter { !$0.isWhitespace }.lowercased().contains(q) }
         }
     }
@@ -300,7 +301,13 @@ final class Store: ObservableObject {
             lastFrame[index]=time
         }
         let pressed = pendingClick?.device==s || (!mock && NSEvent.pressedMouseButtons != 0)
-        guard let g=detectors[index].feed(pts,at:time,threshold:config[s].distance,button:pressed),
+        let profile=config[s], discover=finding
+        guard let g=detectors[index].feed(pts,at:time,threshold:profile.distance,button:pressed,surface:s,
+                                         diagonalEnabled:{ gesture in
+            if discover { return true }
+            guard let rule=profile.mappings[gesture.id] else {return false}
+            return rule.ready && rule.enabled && (testing || !rule.requiresOption || NSEvent.modifierFlags.contains(.option))
+        }),
               s.gestures.contains(g) else {return}
         // Take the pointer location once when the gesture crosses its threshold.
         // Mission Control may still report the editor as the front application.

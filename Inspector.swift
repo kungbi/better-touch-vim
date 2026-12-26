@@ -32,28 +32,54 @@ struct DeviceDrawing:View {
                     circle(p,13,tint.opacity(0.20));circle(p,6,tint)
                 }
             } else {
-                let horizontal=g.motion == .left || g.motion == .right
-                let dx:CGFloat=g.motion == .left ? -1 : (g.motion == .right ? 1:0)
-                let dy:CGFloat=g.motion == .up ? -1 : (g.motion == .down ? 1:0)
-                let length=mouse ? min(w*0.54,35):CGFloat(54)
-                let step:CGFloat=g.motion == .forceClick ? 29:(mouse && !horizontal ? 18:22)
+                func arrow(_ p:CGPoint,_ end:CGPoint) {
+                    let angle=atan2(end.y-p.y,end.x-p.x)
+                    let dx=cos(angle), dy=sin(angle)
+                    var track=Path();track.move(to:p);track.addLine(to:end)
+                    for sign:CGFloat in [-1,1] {
+                        track.move(to:end);track.addLine(to:CGPoint(x:end.x-dx*6+sign*dy*4,y:end.y-dy*6+sign*dx*4))
+                    }
+                    ctx.stroke(track,with:.color(tint),style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
+                }
+                let motion=g.motion
+                let horizontal=motion == .left || motion == .right
+                let diagonal=motion.family == .diagonal
+                let dx:CGFloat=[Motion.left,.upLeft,.downLeft].contains(motion) ? -1 : ([Motion.right,.upRight,.downRight].contains(motion) ? 1:0)
+                let dy:CGFloat=[Motion.up,.upLeft,.upRight].contains(motion) ? -1 : ([Motion.down,.downLeft,.downRight].contains(motion) ? 1:0)
+                let length=mouse ? min(w*0.42,32):CGFloat(diagonal ? 38:54)
+                let step:CGFloat=motion == .forceClick ? 29:(mouse ? 17:20)
+                if motion == .hold {
+                    ctx.draw(Image(systemName:"timer"),at:CGPoint(x:r.midX,y:r.midY-23))
+                }
+                if motion.family == .rotation {
+                    ctx.draw(Image(systemName:motion.icon),at:CGPoint(x:r.midX,y:r.midY))
+                }
                 for i in 0..<g.count {
                     let offset=(CGFloat(i)-CGFloat(g.count-1)/2)*step
-                    let x=r.midX+(horizontal ? 0:offset)-dx*length/2
-                    let y=r.midY+(horizontal ? offset:0)-dy*length/2
-                    let p=CGPoint(x:x,y:y)
-                    if dx != 0 || dy != 0 {
-                        let end=CGPoint(x:x+dx*length,y:y+dy*length)
-                        var track=Path();track.move(to:p);track.addLine(to:end)
-                        for sign:CGFloat in [-1,1] {
-                            track.move(to:end);track.addLine(to:CGPoint(x:end.x-dx*6+sign*dy*5,y:end.y-dy*6+sign*dx*5))
+                    var p:CGPoint
+                    if motion.family == .scale {
+                        let angle=CGFloat(i)*2*CGFloat.pi/CGFloat(g.count)
+                        func radial(_ radius:CGFloat)->CGPoint {
+                            CGPoint(x:r.midX+radius*cos(angle),y:r.midY+radius*sin(angle))
                         }
-                        ctx.stroke(track,with:.color(tint),style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
+                        let outer=h*0.39
+                        p=radial(motion == .pinch ? outer:17)
+                        arrow(p,radial(motion == .pinch ? 14:outer))
+                    } else if motion.family == .rotation {
+                        let side:CGFloat=i==0 ? -1:1
+                        let sign:CGFloat=motion == .clockwise ? 1:-1
+                        p=CGPoint(x:r.midX+side*26,y:r.midY-side*sign*16)
+                        arrow(p,CGPoint(x:p.x,y:r.midY+side*sign*16))
+                    } else {
+                        let xOffset:CGFloat=diagonal ? offset*0.68 : (horizontal ? 0:offset)
+                        let yOffset:CGFloat=diagonal ? -offset*0.68*dx*dy : (horizontal ? offset:0)
+                        p=CGPoint(x:r.midX+xOffset-dx*length/2,y:r.midY+yOffset-dy*length/2)
+                        if dx != 0 || dy != 0 {arrow(p,CGPoint(x:p.x+dx*length,y:p.y+dy*length))}
                     }
                     let fixed=(i==0 && g.motion == .tipRight) || (i==1 && g.motion == .tipLeft)
                     let color=fixed ? ink.muted:tint
                     circle(p,9,color.opacity(0.19)); circle(p,4.5,color)
-                    if dx==0 && dy==0 && !fixed {circle(p,9,color,false)}
+                    if (motion.family == .press || g.tip) && !fixed {circle(p,9,color,false)}
                     if g.motion == .forceClick {
                         circle(p,12,ink.pink.opacity(0.85),false)
                         circle(p,4,ink.pink)
@@ -123,7 +149,7 @@ struct Inspector:View {
                                 .font(.system(size:12)).foregroundStyle(ink.muted).lineSpacing(2)
                                 .fixedSize(horizontal:false,vertical:true)
                         }
-                    } else {
+                    } else if g.motion.family == .swipe || g.motion.family == .diagonal {
                         VStack(spacing:9){
                             HStack{
                                 Text("쓸기 인식 거리").font(.system(size:13,weight:.semibold))
@@ -134,6 +160,9 @@ struct Inspector:View {
                                 .controlSize(.small).accessibilityLabel("기기 전체 쓸기 인식 거리")
                             HStack {Text("짧게");Spacer();Text("길게")}.font(.system(size:11)).foregroundStyle(ink.muted)
                         }.help("선택한 기기의 모든 쓸기에 적용돼요.")
+                    } else if g.motion.family == .scale || g.motion.family == .rotation {
+                        Label("앱에서 확대나 회전이 함께 작동하면 ⌥ 키 조건을 사용해 보세요.",systemImage:"hand.pinch")
+                            .font(.system(size:12)).foregroundStyle(ink.muted).fixedSize(horizontal:false,vertical:true)
                     }
                 }.padding(.horizontal,18).padding(.bottom,14)
             }
