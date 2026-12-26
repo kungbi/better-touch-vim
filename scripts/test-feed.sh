@@ -10,8 +10,12 @@ number="$(plutil -extract CFBundleVersion raw Info.plist)"
 check="$(mktemp -d "$PWD/build/check-XXXXXX")"
 xcrun swiftc -parse-as-library -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
     scripts/CheckFeed.swift -o "$check/CheckFeed"
-ditto -x -k "$out/BetterTouchVim-$version.zip" "$check"
 current="$check/Better Touch Vim.app"
+hdiutil attach -readonly -noautoopen -nobrowse -mountpoint "$check/volume" "$out/BetterTouchVim-$version.dmg"
+trap 'hdiutil detach "$check/volume"' EXIT
+ditto "$check/volume/Better Touch Vim.app" "$current"
+hdiutil detach "$check/volume"
+trap - EXIT
 prior="$check/previous.app"
 codesign --verify --deep --strict "$current"
 cmp "$current/Contents/Info.plist" Info.plist

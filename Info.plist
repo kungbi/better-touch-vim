@@ -7,8 +7,8 @@
 <key>CFBundleDisplayName</key><string>Better Touch Vim</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Icon</string>
-<key>CFBundleShortVersionString</key><string>1.16</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleShortVersionString</key><string>1.17</string>
+<key>CFBundleVersion</key><string>18</string>
 <key>CFBundleDevelopmentRegion</key><string>ko</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

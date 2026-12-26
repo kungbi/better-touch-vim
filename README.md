@@ -10,14 +10,14 @@
 
 ## 설치와 업데이트
 
-1. [최신 릴리스](https://github.com/kungbi/better-touch-vim/releases/latest)에서 `BetterTouchVim-버전.zip`을 내려받아 압축을 풉니다. 처음 설치하거나 1.11 이하에서 올릴 때는 앱을 종료하고 `Better Touch Vim.app`을 응용 프로그램 폴더로 옮긴 뒤 실행하세요.
+1. [최신 릴리스](https://github.com/kungbi/better-touch-vim/releases/latest)에서 `BetterTouchVim-버전.dmg`를 내려받아 엽니다. 왼쪽 앱을 오른쪽 Applications 폴더로 드래그하고, 디스크를 추출한 뒤 응용 프로그램 폴더에서 실행하세요. 기존 앱을 수동으로 교체할 때는 먼저 종료한 뒤 같은 위치에 덮어쓰세요.
 2. 편집기 하단바 오른쪽에서 현재 버전을 보고 **업데이트 확인**을 누르세요. **Better Touch Vim → 업데이트 확인…**과 메뉴 막대의 마우스 아이콘에서도 확인할 수 있습니다.
 3. **편집기 설정 → 업데이트 → 하루 한 번 자동으로 확인**을 켜면 앱 실행 중 새 버전을 확인합니다. 기본은 수동 확인이며 설치는 직접 선택합니다.
 4. 새 버전을 찾으면 하단바 버튼에 새 버전 번호와 **업데이트 가능**이 표시됩니다. 설치를 미뤄도 표시가 유지되며 버튼을 누르면 다시 확인합니다. 해당 버전을 건너뛰거나 새 빌드를 설치하면 표시가 사라집니다.
 
 배포용 앱은 로컬 서명 빌드이며 Apple 공증을 받지 않았습니다. macOS가 실행을 제한할 수 있습니다. 업데이트 후 창 제어가 안 되면 손쉬운 사용 권한을 확인하세요. 제스처 설정은 앱과 별도로 저장됩니다.
 
-업데이트를 확인할 때 [Sparkle](https://sparkle-project.org/documentation/)이 GitHub Releases의 서명된 목록을 읽고 설치 파일의 서명을 압축 해제 전에 검증합니다. 터치 기록이나 제스처 설정은 전송하지 않습니다.
+업데이트를 확인할 때 [Sparkle](https://sparkle-project.org/documentation/)이 GitHub Releases의 서명된 목록을 읽고 DMG를 열기 전에 파일 서명을 검증합니다. 터치 기록이나 제스처 설정은 전송하지 않습니다.
 
 ## 처음 사용하기
 

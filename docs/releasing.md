@@ -1,11 +1,11 @@
 # 새 버전 배포하기
 
-이 프로젝트의 업데이트 주소는 [최신 릴리스의 appcast.xml](https://github.com/kungbi/better-touch-vim/releases/latest/download/appcast.xml)입니다. 버전마다 서명한 XML과 ZIP을 같은 GitHub 릴리스에 첨부합니다. 공개한 파일을 교체하려면 빌드 번호와 버전을 올려 새로 배포하세요.
+이 프로젝트의 업데이트 주소는 [최신 릴리스의 appcast.xml](https://github.com/kungbi/better-touch-vim/releases/latest/download/appcast.xml)입니다. 버전마다 서명한 XML과 DMG를 같은 GitHub 릴리스에 첨부합니다. 공개한 파일을 교체하려면 빌드 번호와 버전을 올려 새로 배포하세요.
 
 ## 준비
 
 - Apple Silicon 맥, Xcode 또는 Command Line Tools, Python 3, GitHub CLI가 필요합니다. GitHub CLI는 저장소에 릴리스를 만들 수 있는 계정으로 인증하세요.
-- ZIP과 업데이트 목록 서명에는 macOS 키체인의 `kungbi.better-touch-vim` 계정에 저장한 Sparkle 키가 필요합니다. 개인 키를 Git, 이슈 또는 릴리스에 넣지 마세요. 키체인 백업과 복구는 [Sparkle의 서명 안내](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)를 따르세요. 키를 잃으면 현재 앱의 업데이트 경로를 유지하기 어렵습니다.
+- DMG와 업데이트 목록 서명에는 macOS 키체인의 `kungbi.better-touch-vim` 계정에 저장한 Sparkle 키가 필요합니다. 개인 키를 Git, 이슈 또는 릴리스에 넣지 마세요. 키체인 백업과 복구는 [Sparkle의 서명 안내](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)를 따르세요. 키를 잃으면 현재 앱의 업데이트 경로를 유지하기 어렵습니다.
 - 포크를 배포하려면 본인 전용 번들 ID, 키, 피드 URL, 패키징 스크립트의 계정과 저장소 주소 및 관련 테스트를 먼저 변경하세요.
 - Sparkle 서명은 앱 내 업데이트를 검증합니다. 현재 앱은 로컬 서명하며 Apple Developer ID 서명과 공증은 별도로 진행해야 합니다.
 
@@ -15,7 +15,7 @@
 
 - 설정된 경우 빌드 시 앱 ID와 서명 인증서로 앱을 식별합니다. 지정한 키로 서명할 수 없으면 빌드가 중단됩니다. 패키징도 같은 인증서인지 확인합니다.
 - 서명 방식을 처음 바꾸면 **손쉬운 사용** 권한을 한 번 다시 승인해야 할 수 있습니다. 다음 버전에도 같은 인증서를 사용하세요. `codesign -d -r- "Better Touch Vim.app"`에서 앱 ID와 인증서 지문을 확인할 수 있습니다.
-- 자체 서명은 Apple 공증을 제공하지 않습니다. Sparkle의 업데이트 ZIP과 XML 서명에는 기존 Sparkle 키를 계속 사용합니다.
+- 자체 서명은 Apple 공증을 제공하지 않습니다. Sparkle의 업데이트 DMG와 XML 서명에는 기존 Sparkle 키를 계속 사용합니다.
 
 ## 패키징
 
@@ -44,8 +44,8 @@ version="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
 (cd "$out" && shasum -a 256 -c SHA256SUMS)
 gh release create "v$version" --repo kungbi/better-touch-vim --target "$(git rev-parse HEAD)" \
   --latest --title "Better Touch Vim $version" --notes-file "releases/$version.md" \
-  "$out/BetterTouchVim-$version.zip" "$out/appcast.xml" "$out/SHA256SUMS"
+  "$out/BetterTouchVim-$version.dmg" "$out/appcast.xml" "$out/SHA256SUMS"
 zsh scripts/test-feed.sh "$out" --live
 ```
 
-실제 앱 메뉴에서 **업데이트 확인…**을 한 번 더 확인하세요. 서명 뒤에는 XML이나 ZIP을 직접 편집하면 검증에 실패합니다. 자세한 내용은 [Sparkle 배포 문서](https://sparkle-project.org/documentation/publishing/)를 참고하세요.
+실제 앱 메뉴에서 **업데이트 확인…**을 한 번 더 확인하세요. 서명 뒤에는 XML이나 DMG를 직접 편집하면 검증에 실패합니다. 자세한 내용은 [Sparkle 배포 문서](https://sparkle-project.org/documentation/publishing/)를 참고하세요.

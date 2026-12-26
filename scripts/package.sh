@@ -21,7 +21,7 @@ bash scripts/sign-app.sh "$app" verify
 
 mkdir -p dist
 out="$(mktemp -d "$PWD/dist/$tag-XXXXXX")"
-ditto -c -k --norsrc --keepParent "$app" "$out/$base.zip"
+zsh scripts/make-dmg.sh "$app" "$out/$base.dmg"
 cp "$notes" "$out/$base.md"
 "$sparkle/bin/generate_appcast" --account "$account" --embed-release-notes \
   --download-url-prefix "$repo/releases/download/$tag/" --link "$repo/releases/tag/$tag" \
@@ -32,10 +32,10 @@ xpath() { xmllint --xpath "string($1)" appcast.xml; }
 [[ "$(xpath '/rss/channel/*[local-name()="bundleIdentifier"]')" == "$(plutil -extract CFBundleIdentifier raw ../../Info.plist)" ]]
 [[ "$(xpath '/rss/channel/item/*[local-name()="version"]')" == "$(plutil -extract CFBundleVersion raw ../../Info.plist)" ]]
 [[ "$(xpath '/rss/channel/item/*[local-name()="minimumSystemVersion"]')" == "$(plutil -extract LSMinimumSystemVersion raw ../../Info.plist)" ]]
-[[ "$(xpath '/rss/channel/item/enclosure/@url')" == "$repo/releases/download/$tag/$base.zip" ]]
-[[ "$(xpath '/rss/channel/item/enclosure/@length')" == "$(stat -f %z "$base.zip")" ]]
+[[ "$(xpath '/rss/channel/item/enclosure/@url')" == "$repo/releases/download/$tag/$base.dmg" ]]
+[[ "$(xpath '/rss/channel/item/enclosure/@length')" == "$(stat -f %z "$base.dmg")" ]]
 signature="$(xpath '/rss/channel/item/enclosure/@*[local-name()="edSignature"]')"
-"$sparkle/bin/sign_update" --account "$account" --verify "$base.zip" "$signature"
-shasum -a 256 "$base.zip" appcast.xml > SHA256SUMS
+"$sparkle/bin/sign_update" --account "$account" --verify "$base.dmg" "$signature"
+shasum -a 256 "$base.dmg" appcast.xml > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 echo "Release ready in $out"
