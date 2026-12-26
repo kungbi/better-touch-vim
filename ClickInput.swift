@@ -20,6 +20,20 @@ struct CapturedClick {
     var rule:BindingRule? {deep ? force:normal}
     var overviewPress: MissionControl.Press?
     var dragged=false
+    // Defer only the three-finger force-only pointer shortcut. A normal click
+    // binding already owns the pair. Single-finger input must never wait for AX.
+    var deferredDown: CGEvent?
+    var shouldDeferDown: Bool {
+        device == .pad && count == 3 && !consumesButton && !discovery &&
+        force?.action.targetsPointer == true && overviewPress != nil
+    }
+
+    enum Delivery { case wait, forward, consume }
+    func delivery(hit: MissionControl.Hit?, moved: Bool, released: Bool) -> Delivery {
+        if moved || dragged || hit == .desktop || hit == .blocked { return .forward }
+        if released { return deep ? .consume : .forward }
+        return .wait
+    }
 
     func stationary(_ point:CGPoint)->Bool {hypot(point.x-origin.x,point.y-origin.y)<=7}
     func completed(_ point:CGPoint, at now:Double)->Bool {
@@ -77,7 +91,7 @@ final class ClickInput {
         let mask=buttons | CGEventMask(NSEvent.EventTypeMask.gesture.rawValue | NSEvent.EventTypeMask.pressure.rawValue)
         let info=Unmanaged.passUnretained(self).toOpaque()
         guard let tap=CGEvent.tapCreate(tap:.cgSessionEventTap,place:.headInsertEventTap,options:.defaultTap,
-            eventsOfInterest:mask,callback:{_,kind,event,ref in
+            eventsOfInterest:mask,callback:{proxy,kind,event,ref in
                 guard let ref else{return Unmanaged.passUnretained(event)}
                 let input=Unmanaged<ClickInput>.fromOpaque(ref).takeUnretainedValue()
                 if kind == .tapDisabledByTimeout || kind == .tapDisabledByUserInput {
@@ -85,7 +99,7 @@ final class ClickInput {
                     if let port=input.port {CGEvent.tapEnable(tap:port,enable:true)}
                     return Unmanaged.passUnretained(event)
                 }
-                return input.consume(event) ? nil:Unmanaged.passUnretained(event)
+                return input.consume(event,proxy:proxy) ? nil:Unmanaged.passUnretained(event)
             },userInfo:info),
               let runSource=CFMachPortCreateRunLoopSource(kCFAllocatorDefault,tap,0) else {
             if store.clickReady {store.clickReady=false}
@@ -95,16 +109,40 @@ final class ClickInput {
         CFRunLoopAddSource(CFRunLoopGetMain(),runSource,.commonModes)
         CGEvent.tapEnable(tap:tap,enable:true)
     }
-    private func consume(_ event:CGEvent)->Bool {
+    private func consume(_ event:CGEvent,proxy:CGEventTapProxy?=nil)->Bool {
         guard let store else {return false}
         let now=Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))*1e-9
         let kind=UInt(event.type.rawValue)
-        if kind == NSEvent.EventType.gesture.rawValue || kind == NSEvent.EventType.pressure.rawValue {
+        let isGesture = kind == NSEvent.EventType.gesture.rawValue || kind == NSEvent.EventType.pressure.rawValue
+        var suppress=false
+        if let proxy,let click=store.pendingClick,let down=click.deferredDown,
+           event.type != .leftMouseDown {
+            let moved = !isGesture && !click.stationary(event.location)
+            switch click.delivery(hit:click.overviewPress?.first,moved:moved,released:event.type == .leftMouseUp) {
+            case .wait:
+                suppress = event.type == .leftMouseDragged
+            case .forward:
+                // Insert the original down before the drag/up, after this tap,
+                // so the same input cannot trigger our gesture twice.
+                store.pendingClick?.deferredDown=nil
+                down.tapPostEvent(proxy)
+            case .consume:
+                suppress=true
+            }
+        }
+        if isGesture {
             guard store.pendingClick?.device == .pad,
                   let pressure=NSEvent(cgEvent:event),pressure.type == .pressure else {return false}
-            return store.pressureStage(pressure.stage,at:now)
+            let handled=store.pressureStage(pressure.stage,at:now)
+            return handled || store.pendingClick?.deferredDown != nil
         }
-        return store.mouseEvent(event.type,location:event.location,at:now,option:event.flags.contains(.maskAlternate))
+        let consumed=store.mouseEvent(event.type,location:event.location,at:now,option:event.flags.contains(.maskAlternate))
+        if event.type == .leftMouseDown,proxy != nil, store.pendingClick?.shouldDeferDown == true,
+           let down=event.copy() {
+            store.pendingClick?.deferredDown=down
+            return true
+        }
+        return consumed || suppress
     }
     private func detach(){
         if let source {CFRunLoopRemoveSource(CFRunLoopGetMain(),source,.commonModes)}

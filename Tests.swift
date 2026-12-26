@@ -169,11 +169,26 @@ enum Tests {
             let roundtrip=try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(store.config))
             precondition(roundtrip==store.config && roundtrip.mouse.mappings.isEmpty)
             down(2,false)
+            if count == 3 {
+                let click=store.pendingClick!
+                precondition(click.delivery(hit:nil,moved:false,released:false) == .wait)
+                precondition(click.delivery(hit:.preview(34),moved:false,released:true) == .forward)
+                precondition(click.delivery(hit:.preview(34),moved:true,released:false) == .forward)
+            }
             precondition(!store.pressureStage(1,at:2.05))
             up(2.19,false)
             precondition(store.lastID==nil)
             down(3,false)
             precondition(store.pressureStage(2,at:3.08) && store.pressureStage(2,at:3.09))
+            if count == 3 {
+                let click=store.pendingClick!
+                precondition(click.delivery(hit:.preview(34),moved:false,released:false) == .wait)
+                precondition(click.delivery(hit:.preview(34),moved:false,released:true) == .consume)
+                precondition(click.delivery(hit:nil,moved:false,released:true) == .consume)
+                precondition(click.delivery(hit:.desktop,moved:false,released:true) == .forward)
+                precondition(click.delivery(hit:.blocked,moved:false,released:true) == .forward)
+                precondition(click.delivery(hit:.preview(34),moved:true,released:true) == .forward)
+            }
             precondition(!store.pressureStage(1,at:3.11) && !store.pressureStage(0,at:3.22))
             precondition(store.lastID==nil)
             up(3.24,false)

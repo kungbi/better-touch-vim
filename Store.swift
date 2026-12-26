@@ -393,9 +393,13 @@ final class Store: ObservableObject {
             return
         }
         if rule.action.targetsPointer, let press=click.overviewPress {
+            let heldForPreview = click.deferredDown != nil
             press.finish { [weak self] initial in
                 guard let self, self.trusted, NSApp.isActive == click.testing,
                       self.config.enabledRule(click.device,g) == rule, !self.finding else{return}
+                // A quick release can beat the initial AX lookup. A withheld
+                // press must never fall through to the desktop behind a preview.
+                if heldForPreview, case .desktop = initial {return}
                 let now=Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))*1e-9
                 guard now-time < 0.65 else{return}
                 let testOnly=click.testing && initial == .desktop

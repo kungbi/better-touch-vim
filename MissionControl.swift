@@ -35,16 +35,28 @@ enum MissionControl {
     // even for a quick click. Reject a changed layout when the button comes up.
     final class Press {
         private static let queue = DispatchQueue(label: "local.vimtouch.overview", qos: .userInitiated)
-        private var first: Hit = .blocked
+        // Both the event tap and completion callbacks run on the main thread.
+        // A nil hit means the AX query is still in flight.
+        private(set) var first: Hit?
+        private var completion: ((Hit) -> Void)?
 
         init(at point: CGPoint) {
-            Self.queue.async { self.first = layout().hit(at: point) }
+            Self.queue.async {
+                let hit = layout().hit(at: point)
+                DispatchQueue.main.async {
+                    self.first = hit
+                    self.completion?(hit)
+                    self.completion = nil
+                }
+            }
         }
 
         func finish(_ completion: @escaping (Hit) -> Void) {
-            Self.queue.async {
-                let hit = self.first
-                DispatchQueue.main.async { completion(hit) }
+            if let first {
+                // Never execute a window action inside a tap callback.
+                DispatchQueue.main.async { completion(first) }
+            } else {
+                self.completion = completion
             }
         }
     }
