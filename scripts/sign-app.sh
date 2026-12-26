@@ -5,6 +5,15 @@ app=${1:?Expected an app bundle}
 mode=${2:-sign}
 identifier=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
 [[ "$identifier" == "local.vimtouch.editor" ]] || { echo "Unexpected bundle identifier" >&2; exit 1; }
+# Both local builds and release packaging pass through here.
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
+binary="$app/Contents/MacOS/$executable"
+actual=$(xcrun vtool -arch arm64 -show-build "$binary" | awk '$1 == "minos" { print $2 }')
+if [[ "$actual" != "$minimum" ]]; then
+    echo "macOS deployment target mismatch: executable $actual, Info.plist $minimum" >&2
+    exit 1
+fi
 pin="$HOME/.config/vim-apps/codesign.sha1"
 verify=(--verify --strict --all-architectures --deep)
 if [[ -e "$pin" || -L "$pin" ]]; then

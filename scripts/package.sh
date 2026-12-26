@@ -31,6 +31,7 @@ cd "$out"
 xpath() { xmllint --xpath "string($1)" appcast.xml; }
 [[ "$(xpath '/rss/channel/*[local-name()="bundleIdentifier"]')" == "$(plutil -extract CFBundleIdentifier raw ../../Info.plist)" ]]
 [[ "$(xpath '/rss/channel/item/*[local-name()="version"]')" == "$(plutil -extract CFBundleVersion raw ../../Info.plist)" ]]
+[[ "$(xpath '/rss/channel/item/*[local-name()="minimumSystemVersion"]')" == "$(plutil -extract LSMinimumSystemVersion raw ../../Info.plist)" ]]
 [[ "$(xpath '/rss/channel/item/enclosure/@url')" == "$repo/releases/download/$tag/$base.zip" ]]
 [[ "$(xpath '/rss/channel/item/enclosure/@length')" == "$(stat -f %z "$base.zip")" ]]
 signature="$(xpath '/rss/channel/item/enclosure/@*[local-name()="edSignature"]')"
