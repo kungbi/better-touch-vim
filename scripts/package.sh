@@ -12,7 +12,7 @@ base="BetterTouchVim-$version"
 notes="releases/$version.md"
 [[ "$(uname -m)" == arm64 ]] || { echo 'Build releases on Apple Silicon.' >&2; exit 1; }
 cmp Info.plist "$app/Contents/Info.plist"
-codesign --verify --deep --strict "$app"
+bash scripts/sign-app.sh "$app" verify
 [[ -f "$notes" ]] || { echo "Missing $notes" >&2; exit 1; }
 [[ "$("$sparkle/bin/generate_keys" --account "$account" -p)" == "$(plutil -extract SUPublicEDKey raw Info.plist)" ]] || {
   echo 'The release key does not match the app.' >&2

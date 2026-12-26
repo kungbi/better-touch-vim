@@ -23,8 +23,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-name BetterTouchVim \
 "$BINARY" --test
 "$BINARY" --render
 iconutil -c icns build/Icon.iconset -o "$APP/Resources/Icon.icns"
-codesign --force --sign - --identifier "$IDENTIFIER" "$stage/$BUNDLE"
-codesign --verify --deep --strict --verbose=2 "$stage/$BUNDLE"
+bash scripts/sign-app.sh "$stage/$BUNDLE"
 "$BINARY" --probe
 if [[ -e "$BUNDLE" ]]; then
   [[ ! -L "$BUNDLE" && "$(plutil -extract CFBundleIdentifier raw "$BUNDLE/Contents/Info.plist")" == "$IDENTIFIER" ]]

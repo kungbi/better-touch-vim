@@ -163,8 +163,44 @@ struct StatusLine:View {
                 }.buttonStyle(.plain).help("창 배치와 단축키를 사용하려면 macOS에서 \(BetterTouchVim.displayName)을 허용하세요.")
                 Divider().frame(height:14)
             }
-            Text("h l  기기   j k  이동").font(mono(11)).foregroundStyle(ink.muted).padding(.trailing,14)
+            Text("h l  기기   j k  이동").font(mono(11)).foregroundStyle(ink.muted)
+            Divider().frame(height:14)
+            UpdateStatus().fixedSize().padding(.trailing,10)
         }.frame(height:32).background(ink.raised)
+    }
+}
+
+private struct UpdateStatus: View {
+    @Environment(\.ink) private var ink
+    @ObservedObject private var updates = Updates.shared
+
+    var body: some View {
+        let available = updates.availableVersion != nil
+        let tint = available ? ink.success : ink.blue
+        HStack(spacing:9) {
+            Text("v" + updates.version)
+                .font(mono(12,.medium)).foregroundStyle(ink.muted)
+                .accessibilityLabel("현재 버전 \(updates.version)")
+            Button { updates.check() } label: {
+                HStack(spacing:5) {
+                    if let version = updates.availableVersion {
+                        Image(systemName:"arrow.up.circle.fill")
+                        Text("v\(version) 업데이트 가능")
+                    } else if updates.checking {
+                        ProgressView().controlSize(.mini)
+                        Text("확인 중…")
+                    } else {
+                        Image(systemName:"arrow.triangle.2.circlepath")
+                        Text("업데이트 확인")
+                    }
+                }
+                .font(.system(size:12,weight:.semibold)).foregroundStyle(tint)
+                .padding(.horizontal,9).frame(height:24)
+            }
+            .buttonStyle(ChipButton(tint:tint,selected:available,radius:6))
+            .disabled(!updates.canCheck)
+            .help(available ? "새 버전의 변경 사항과 설치 옵션 보기" : "지금 업데이트 확인")
+        }
     }
 }
 
