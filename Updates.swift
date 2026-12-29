@@ -19,7 +19,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     private override init() { super.init() }
 
     func start() {
-        guard controller == nil else { return }
+        guard !BetterTouchVim.beta, controller == nil else { return }
         // Restore only a reminder found by Sparkle for this installed build.
         if let build, let saved = UserDefaults.standard.dictionary(forKey: reminderKey),
            saved["build"] as? String == build {
@@ -61,6 +61,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func addCheckItem(to menu: NSMenu) {
+        guard !BetterTouchVim.beta else { return }
         let item = menu.addItem(withTitle: "업데이트 확인…",
                                 action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
                                 keyEquivalent: "")

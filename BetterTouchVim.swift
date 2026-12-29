@@ -86,6 +86,7 @@ final class Delegate:NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 @main enum BetterTouchVim {
     static let displayName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "Better Touch Vim"
+    static let beta = Bundle.main.bundleIdentifier == "local.vimtouch.editor.beta"
 
     static func main() {
         if CommandLine.arguments.contains("--test") {Tests.run();return}

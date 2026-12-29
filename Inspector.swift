@@ -26,12 +26,35 @@ struct DeviceDrawing:View {
                 let path=Path(ellipseIn:CGRect(x:p.x-rad,y:p.y-rad,width:rad*2,height:rad*2))
                 if solid {ctx.fill(path,with:.color(c))} else {ctx.stroke(path,with:.color(c),lineWidth:1.35)}
             }
+            if let corner=g.corner {
+                let size=CGSize(width:w*Corner.fraction,height:h*Corner.fraction)
+                let region=CGRect(origin:CGPoint(x:corner.left ? r.minX:r.maxX-size.width,
+                                                 y:corner.top ? r.minY:r.maxY-size.height),size:size)
+                let color=g.motion == .click ? ink.pink:tint
+                var layer=ctx
+                layer.clip(to:outline)
+                layer.fill(Path(region),with:.color(color.opacity(0.28)))
+                layer.stroke(Path(region),with:.color(color),style:StrokeStyle(lineWidth:1.25,dash:[3,2]))
+                if store.live.isEmpty {
+                    let center=CGPoint(x:region.midX+(corner.left ? 1:-1)*size.width*(mouse ? 0.13:0),
+                                       y:region.midY+(corner.top ? 1:-1)*size.height*(mouse ? 0.15:0))
+                    let scale=min(size.width,size.height)*(mouse ? 0.32:0.34)
+                    let radius=g.count == 1 ? min(6,scale*0.8):min(4,scale*0.44)
+                    for i in 0..<g.count {
+                        let angle=CGFloat(i)*2*CGFloat.pi/CGFloat(g.count) - .pi/2
+                        let distance:CGFloat=g.count == 1 ? 0:scale*0.84
+                        let p=CGPoint(x:center.x+distance*cos(angle),y:center.y+distance*sin(angle))
+                        circle(p,radius,color,g.motion == .click)
+                    }
+                    ctx.draw(Image(systemName:g.motion.icon),at:CGPoint(x:r.midX,y:r.midY))
+                }
+            }
             if !store.live.isEmpty {
                 for touch in store.live {
                     let p=CGPoint(x:r.minX+r.width*CGFloat(touch.x),y:r.maxY-r.height*CGFloat(touch.y))
                     circle(p,13,tint.opacity(0.20));circle(p,6,tint)
                 }
-            } else {
+            } else if g.corner == nil {
                 func arrow(_ p:CGPoint,_ end:CGPoint) {
                     let angle=atan2(end.y-p.y,end.x-p.x)
                     let dx=cos(angle), dy=sin(angle)
@@ -47,7 +70,10 @@ struct DeviceDrawing:View {
                 let dx:CGFloat=[Motion.left,.upLeft,.downLeft].contains(motion) ? -1 : ([Motion.right,.upRight,.downRight].contains(motion) ? 1:0)
                 let dy:CGFloat=[Motion.up,.upLeft,.upRight].contains(motion) ? -1 : ([Motion.down,.downLeft,.downRight].contains(motion) ? 1:0)
                 let length=mouse ? min(w*0.42,32):CGFloat(diagonal ? 38:54)
-                let step:CGFloat=motion == .forceClick ? 29:(mouse ? 17:20)
+                let ideal:CGFloat=motion == .forceClick ? 29:(mouse ? 17:20)
+                let room=max(0,(horizontal ? h:w) - (mouse ? 24:26))
+                let step=min(ideal,room/CGFloat(max(1,g.count-1)))
+                let radius=min(9,step*0.48)
                 if motion == .hold {
                     ctx.draw(Image(systemName:"timer"),at:CGPoint(x:r.midX,y:r.midY-23))
                 }
@@ -78,19 +104,18 @@ struct DeviceDrawing:View {
                     }
                     let fixed=(i==0 && g.motion == .tipRight) || (i==1 && g.motion == .tipLeft)
                     let color=fixed ? ink.muted:tint
-                    circle(p,9,color.opacity(0.19)); circle(p,4.5,color)
-                    if (motion.family == .press || g.tip) && !fixed {circle(p,9,color,false)}
+                    circle(p,radius,color.opacity(0.19)); circle(p,radius*0.5,color)
+                    if (motion.family == .press || g.tip) && !fixed {circle(p,radius,color,false)}
                     if g.motion == .forceClick {
                         circle(p,12,ink.pink.opacity(0.85),false)
                         circle(p,4,ink.pink)
                     }
                     if g.motion == .click {
-                        circle(p,6,color)
-                        if i==1 {
-                            let icon=ctx.resolve(Image(systemName:"cursorarrow.click"))
-                            ctx.draw(icon,at:CGPoint(x:p.x,y:p.y+26))
-                        }
+                        circle(p,radius*0.67,color)
                     }
+                }
+                if motion == .click {
+                    ctx.draw(Image(systemName:motion.icon),at:CGPoint(x:r.midX,y:r.midY+26))
                 }
             }
         }.accessibilityLabel(store.current.title+" 동작 예시")
@@ -134,11 +159,15 @@ struct Inspector:View {
                                 }.buttonStyle(ChipButton(tint:ink.accent,selected:rule.requiresOption==on,radius:7))
                             }
                         }.disabled(!rule.ready).opacity(rule.ready ? 1:0.55)
-                        Text(rule.ready ? "기본 손짓과 겹치면 ⌥ 키 조건을 사용해 보세요." : "동작을 연결하면 조건을 고를 수 있어요.")
+                        Text(conditionHint)
                             .font(.system(size:12)).foregroundStyle(ink.muted).fixedSize(horizontal:false,vertical:true)
                     }
                     Hairline()
-                    if g.motion == .forceClick {
+                    if g.corner != nil {
+                        Label("가로와 세로 각각 \(Int(Corner.fraction*100))% 안쪽이 코너예요. 코너 동작이 일반 \(g.motion.label)보다 우선해요.",systemImage:g.icon)
+                            .font(.system(size:12)).foregroundStyle(ink.muted).lineSpacing(2)
+                            .fixedSize(horizontal:false,vertical:true)
+                    } else if g.motion == .forceClick {
                         VStack(alignment:.leading,spacing:8) {
                             Label("2단계 압력 · Force Click",systemImage:"circle.circle.fill")
                                 .font(.system(size:13,weight:.semibold)).foregroundStyle(ink.pink)
@@ -174,6 +203,14 @@ struct Inspector:View {
                 Button {store.reconnect()} label:{Image(systemName:"arrow.clockwise")}.buttonStyle(ToolButton()).help("기기 다시 검색").accessibilityLabel("기기 다시 검색")
             }.padding(.leading,18).padding(.trailing,9).frame(height:43)
         }.background(ink.surface)
+    }
+    private var conditionHint:String {
+        if g.defaultsToOption {
+            if rule.requiresOption {return "평소 포인터 조작과 겹치지 않도록 처음에는 ⌥ 키와 함께 사용해요."}
+            if g.motion == .click {return "다른 앱에서 한 손가락 기본 클릭을 이 동작이 대신해요."}
+            return "포인터를 움직이거나 손을 뗄 때도 실행될 수 있어요."
+        }
+        return rule.ready ? "기본 손짓과 겹치면 ⌥ 키 조건을 사용해 보세요." : "동작을 연결하면 조건을 고를 수 있어요."
     }
     var device:some View {
         VStack(spacing:0) {

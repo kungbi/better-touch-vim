@@ -14,20 +14,21 @@ enum Surface: Int, CaseIterable, Identifiable {
 
     // Keep the same order in the sidebar, the add menu, search and keyboard navigation.
     private static func catalog(for device: Surface) -> [GestureID] {
-        let counts = device == .pad ? 1...5 : 2...3
-        return counts.flatMap { count in
-            var motions: [Motion] = []
-            if count == 3 { motions.append(.click) }
-            if device == .pad && count <= 4 { motions.append(.forceClick) }
-            if count >= 2 {
-                motions += [.tap, .hold, .left, .right, .up, .down, .upLeft, .upRight, .downLeft, .downRight]
-                if device == .pad {
-                    motions += [.pinch, .spread]
-                    if count == 2 { motions += [.clockwise, .counterclockwise] }
-                }
+        (1...5).flatMap { count -> [GestureID] in
+            var motions: [Motion] = [.click]
+            if device == .pad { motions.append(.forceClick) }
+            motions += [.tap, .hold]
+            var gestures = motions.map { GestureID(count, $0) }
+            for motion in [Motion.click, .tap] {
+                gestures += Corner.allCases.map { GestureID(count, motion, corner: $0) }
+            }
+            motions = [.left, .right, .up, .down, .upLeft, .upRight, .downLeft, .downRight]
+            if device == .pad && count >= 2 {
+                motions += [.pinch, .spread]
+                if count == 2 { motions += [.clockwise, .counterclockwise] }
             }
             if count == 2 { motions += [.tipLeft, .tipRight] }
-            return motions.map { GestureID(count, $0) }
+            return gestures + motions.map { GestureID(count, $0) }
         }
     }
 }
@@ -45,7 +46,32 @@ struct FingerGroup: Identifiable {
 
     func startsNewFamily(_ gesture: GestureID) -> Bool {
         guard let index = gestures.firstIndex(of: gesture), index > 0 else { return false }
-        return gestures[index - 1].motion.family != gesture.motion.family
+        let previous = gestures[index - 1]
+        if previous.corner != nil || gesture.corner != nil {
+            return previous.motion != gesture.motion || previous.corner == nil || gesture.corner == nil
+        }
+        return previous.motion.family != gesture.motion.family
+    }
+}
+
+// Multitouch coordinates are normalized, with the origin at the bottom left.
+enum Corner: String, CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+    static let fraction = 0.25
+    var left: Bool { self == .topLeft || self == .bottomLeft }
+    var top: Bool { self == .topLeft || self == .topRight }
+    var label: String { (left ? "왼쪽" : "오른쪽") + (top ? " 위" : " 아래") }
+    var shortName: String { (left ? "좌" : "우") + (top ? "상단" : "하단") }
+    var icon: String {
+        "arrow." + (top ? "up" : "down") + (left ? ".left" : ".right") + ".square"
+    }
+    static func at(_ points: [Point]) -> Corner? {
+        guard !points.isEmpty else { return nil }
+        let x = points.reduce(0.0) { $0 + $1.x } / Double(points.count)
+        let y = points.reduce(0.0) { $0 + $1.y } / Double(points.count)
+        guard (x <= fraction || x >= 1 - fraction), (y <= fraction || y >= 1 - fraction) else { return nil }
+        if y >= 1 - fraction { return x <= fraction ? .topLeft : .topRight }
+        return x <= fraction ? .bottomLeft : .bottomRight
     }
 }
 
@@ -122,15 +148,29 @@ enum Motion: String, Codable {
 struct GestureID: Hashable, Identifiable {
     let count: Int
     let motion: Motion
-    init(_ n:Int, _ m: Motion) {count=n; motion=m}
-    var id: String { "\(count).\(motion.rawValue)" }
+    let corner: Corner?
+    init(_ n:Int, _ m: Motion, corner: Corner? = nil) {count=n; motion=m; self.corner=corner}
+    var id: String { "\(count).\(motion.rawValue)" + (corner.map { "." + $0.rawValue } ?? "") }
     var tip: Bool { motion == .tipLeft || motion == .tipRight }
-    var title: String { tip ? motion.label : "\(count)손가락 " + motion.label }
+    var label: String { (corner.map { $0.label + " 코너 " } ?? "") + motion.label }
+    var icon: String { corner?.icon ?? motion.icon }
+    var title: String { tip ? label : "\(count)손가락 " + label }
+    var defaultsToOption: Bool { count == 1 && corner == nil && motion != .forceClick }
+    func resolvingCorner(at points: [Point], enabled: (GestureID) -> Bool) -> GestureID {
+        guard let corner = Corner.at(points) else { return self }
+        let specific = GestureID(count, motion, corner: corner)
+        return enabled(specific) ? specific : self
+    }
     var hint: String {
+        if let corner {
+            let position = count == 1 ? "손가락을" : "손가락 \(count)개의 중심을"
+            let action = motion == .click ? "한 번 클릭하세요." : "누르지 말고 가볍게 댔다 떼세요."
+            return "기기 표면의 \(corner.label) 모서리에 \(position) 맞추고 \(action)"
+        }
         if motion == .forceClick {
             return "손가락 \(count)개로 트랙패드를 클릭하고, 두 번째 딸깍이 느껴질 때까지 조금 더 눌렀다가 놓으세요."
         }
-        if motion == .click {return "세 손가락을 가만히 올린 채 한 번 눌러 클릭하고 바로 놓으세요. 세게 누를 필요는 없어요."}
+        if motion == .click {return "손가락 \(count)개를 가만히 올린 채 한 번 클릭하고 바로 놓으세요."}
         if tip { return "한 손가락을 올리고 옆을 다른 손가락으로 톡 두드린 뒤 두 손가락을 떼세요." }
         if motion == .tap { return "누르지 말고 손가락 \(count)개를 동시에 가볍게 댔다 떼세요." }
         if motion == .hold { return "클릭하지 말고 손가락 \(count)개를 동시에 올려 0.5~1초 동안 가만히 두었다가 함께 떼세요. 뗄 때 실행돼요." }
@@ -140,7 +180,7 @@ struct GestureID: Hashable, Identifiable {
             return "두 손가락의 간격을 유지하고 가운데를 중심으로 \(motion == .clockwise ? "시계" : "반시계") 방향으로 30° 정도 돌리세요."
         }
         let direction = motion.label.replacingOccurrences(of:" 쓸기",with:"")
-        return "손가락 \(count)개를 나란히 대고 \(direction) 쓸어 보세요."
+        return "손가락 \(count)개로 \(direction) 쓸어 보세요."
     }
 }
 enum Command: String, Codable, CaseIterable, Identifiable {
@@ -300,6 +340,10 @@ struct BindingRule: Codable,Equatable {
 struct Profile: Codable,Equatable {
     var mappings:[String:BindingRule]=[:]
     var distance=0.15
+    func candidate(_ gesture:GestureID, option:@autoclosure () -> Bool) -> BindingRule? {
+        guard let rule=mappings[gesture.id],rule.ready,rule.enabled,!rule.requiresOption || option() else {return nil}
+        return rule
+    }
 }
 // Keep the existing integer values in bindings.json stable.
 enum EditorTheme:Int,CaseIterable {
@@ -315,10 +359,12 @@ struct Preferences:Codable, Equatable {
         return rule
     }
     var needsClickInput:Bool {
-        needsPressureInput || Surface.allCases.contains{enabledRule($0,GestureID(3,.click)) != nil}
+        active && (needsPressureInput || Surface.allCases.contains { device in
+            device.gestures.contains { $0.motion == .click && enabledRule(device,$0) != nil }
+        })
     }
     var needsPressureInput:Bool {
-        active && (1...4).contains { enabledRule(.pad,GestureID($0,.forceClick)) != nil }
+        active && (1...5).contains { enabledRule(.pad,GestureID($0,.forceClick)) != nil }
     }
     var needsAccess:Bool {
         needsClickInput || (active && Surface.allCases.contains{surface in
@@ -349,19 +395,20 @@ struct Detector {
     var firstLift:Double?
     var firstID:Int?
     var maxCount=0
-    private(set) var downCount=0
+    private(set) var contacts:[Point]=[]
+    var downCount:Int { contacts.count }
     func eligibleForClick(at now:Double)->Bool {
-        (1...4).contains(downCount) && maxCount==downCount && !block && !fired && released==nil &&
-        travel < 0.058 && now >= last-0.020 && now-last <= 0.14
+        (1...5).contains(downCount) && maxCount==downCount && !block && !fired && released==nil &&
+        (downCount == 1 || travel < 0.058) && now >= last-0.020 && now-last <= 0.14
     }
     mutating func feed(_ points:[Point], at t:Double, threshold:Double, button:Bool=false,
-                       surface:Surface = .pad, diagonalEnabled:(GestureID)->Bool = { _ in true })->GestureID? {
+                       surface:Surface = .pad, enabled:(GestureID)->Bool = { _ in true })->GestureID? {
         if t<last || t-last>1.2 { self=Self() }
         last=t
-        downCount=points.count
+        contacts=points
         if points.isEmpty {
             defer {self=Self()}
-            guard !button, !block, !fired, !hadButton, maxCount>=2, travel<0.045 else {return nil}
+            guard !button, !block, !fired, !hadButton, maxCount>=1, travel<0.045 else {return nil}
             let lift = firstLift ?? t
             if let start, began-start < 0.095, side == nil, (0.50...1.10).contains(lift-began),
                t-lift < 0.12, travel < 0.032 {
@@ -370,12 +417,12 @@ struct Detector {
             guard t-began<0.31, t-began>0.022 else {return nil}
             if let side, maxCount==2, released == firstID {return GestureID(2,side)}
             guard let start, t-start<0.30, began-start<0.095 else {return nil}
-            return GestureID(maxCount,.tap)
+            return GestureID(maxCount,.tap).resolvingCorner(at:group,enabled:enabled)
         }
         if start==nil { start=t; firstID=points.first?.id }
         hadButton = hadButton || button
         guard !block, !fired, !hadButton else {return nil}
-        if points.count > (surface == .pad ? 5 : 3) {block=true; return nil}
+        if points.count > 5 {block=true; return nil}
         if firstLift != nil && points.count >= maxCount {block=true;return nil}
         if points.count > maxCount {
             let previous=group
@@ -387,7 +434,6 @@ struct Detector {
             } else {side=nil}
             return nil
         }
-        guard maxCount>=2 else{return nil}
         if points.count<maxCount {
             if firstLift == nil { firstLift=t }
             for p in points {
@@ -408,7 +454,7 @@ struct Detector {
         }
         dx/=Double(maxCount); dy/=Double(maxCount)
         guard t-began>=0.038, t-began<0.85 else{return nil}
-        if surface == .pad, travel >= 0.05, let motion=transform(steps,dx,dy) {
+        if maxCount >= 2, surface == .pad, travel >= 0.05, let motion=transform(steps,dx,dy) {
             fired=true
             return GestureID(maxCount,motion)
         }
@@ -417,7 +463,7 @@ struct Detector {
         if minor >= major*0.55 {
             let diagonal=GestureID(maxCount,dy>0 ? (dx>0 ? .upRight:.upLeft) : (dx>0 ? .downRight:.downLeft))
             // Keep the original cardinal tolerance when no diagonal is assigned.
-            if diagonalEnabled(diagonal) {
+            if enabled(diagonal) {
                 guard steps.allSatisfy({ $0.0/dx > 0.35 && $0.1/dy > 0.35 }) else{return nil}
                 fired=true
                 return diagonal
@@ -428,8 +474,11 @@ struct Detector {
         let horizontal=abs(dx)>abs(dy)
         let shift=horizontal ? dx:dy
         guard steps.allSatisfy({ (horizontal ? $0.0:$0.1)/shift > 0.40 }) else{return nil}
+        let swipe=GestureID(maxCount,horizontal ? (dx>0 ? .right:.left) : (dy>0 ? .up:.down))
+        // Ordinary pointer travel must not latch a swipe and prevent a later click or TipTap.
+        guard maxCount > 1 || enabled(swipe) else {return nil}
         fired=true
-        return GestureID(maxCount,horizontal ? (dx>0 ? .right:.left) : (dy>0 ? .up:.down))
+        return swipe
     }
 
     // Fit the same scale and rotation to all contacts around their centroid.

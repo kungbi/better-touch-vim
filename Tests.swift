@@ -4,6 +4,9 @@ import SwiftUI
 enum Tests {
     static func run(){
         let info = Bundle.main.infoDictionary ?? [:]
+        let beta = info["CFBundleIdentifier"] as? String == "local.vimtouch.editor.beta"
+        precondition(Store.folder.lastPathComponent == (beta ? "VimTouch Beta" : "VimTouch"))
+        precondition(Store.url.lastPathComponent == "bindings.json")
         let feed = info["SUFeedURL"] as? String
         precondition(feed == "https://github.com/kungbi/better-touch-vim/releases/latest/download/appcast.xml")
         precondition(Data(base64Encoded:info["SUPublicEDKey"] as? String ?? "")?.count == 32)
@@ -80,11 +83,145 @@ enum Tests {
         precondition(!config.needsClickInput && !config.needsAccess)
         config.mouse.mappings.removeAll()
         print("PASS no presets, exclusive mouse registration, disabled and removed mappings")
+        for device in Surface.allCases {
+            let points = [Point(1,0.10,0.81)]
+            let base = GestureID(1,.click)
+            let corner = GestureID(1,.click,corner:.topLeft)
+            var prefs = Preferences()
+            prefs.active = true
+            prefs[device].mappings[corner.id] = BindingRule(action:.previous,requiresOption:true)
+            precondition(prefs.needsAccess && prefs.needsClickInput && !prefs.needsPressureInput)
+            precondition(base.resolvingCorner(at:points) {prefs[device].candidate($0,option:false) != nil} == base)
+            precondition(base.resolvingCorner(at:points) {prefs[device].candidate($0,option:true) != nil} == corner)
+            prefs[device].mappings[corner.id]?.enabled = false
+            precondition(!prefs.needsClickInput && !prefs.needsAccess)
+        }
+        print("PASS isolated profile path, Option condition and corner-only click monitoring")
         let clickData=try! JSONEncoder().encode(config)
         let clickConfig=try! JSONDecoder().decode(Preferences.self,from:clickData)
         precondition(clickConfig==config)
         print("PASS swipes, single-fire, taps, click rejection, pinch, TipTap, multi-display layout, profiles, JSON")
     }
+    static func fingerGestures() {
+        let swipes: [(Motion,Double,Double)] = [
+            (.left,-0.2,0), (.right,0.2,0), (.up,0,0.2), (.down,0,-0.2),
+            (.upLeft,-0.14,0.14), (.upRight,0.14,0.14), (.downLeft,-0.14,-0.14), (.downRight,0.14,-0.14)
+        ]
+        let cursor = CGPoint(x:36,y:42)
+        for device in Surface.allCases {
+            let store = Store(preview:true)
+            store.select(device)
+            for count in 1...5 {
+                let points = (0..<count).map { Point($0,0.4+Double($0)*0.05,0.5) }
+                for (motion,x,y) in swipes {
+                    var d = Detector()
+                    let gesture = GestureID(count,motion)
+                    precondition(device.gestures.contains(gesture))
+                    _ = d.feed(points,at:1,threshold:0.15,surface:device)
+                    let moved = points.map { Point($0.id,$0.x+x,$0.y+y) }
+                    precondition(d.feed(moved,at:1.1,threshold:0.15,surface:device) == gesture)
+                    precondition(d.feed(moved,at:1.2,threshold:0.15,surface:device) == nil)
+                    precondition(d.feed([],at:1.3,threshold:0.15,surface:device) == nil)
+                }
+                for motion in [Motion.tap,.hold,.click] {
+                    let gesture = GestureID(count,motion)
+                    store.beginFind()
+                    store.process(device,points,2)
+                    if motion == .click {
+                        precondition(store.mouseEvent(.leftMouseDown,location:cursor,at:2.02,option:false))
+                        precondition(store.mouseEvent(.leftMouseUp,location:cursor,at:2.06,option:false))
+                    }
+                    store.process(device,[],motion == .hold ? 2.65:2.12)
+                    precondition(!store.finding && store.current == gesture && store.lastID == gesture.id)
+                    precondition(store.registered.isEmpty)
+                    store.assign(.previous)
+                    precondition(store.rule(gesture).requiresOption == (count == 1))
+                    store.assign(.none)
+                }
+            }
+            var d = Detector()
+            let extra = (0..<6).map { Point($0,0.3,0.2) }
+            _ = d.feed(extra,at:5,threshold:0.15,surface:device)
+            precondition(!d.eligibleForClick(at:5.05))
+            precondition(d.feed([],at:5.1,threshold:0.15,surface:device) == nil)
+        }
+        print("PASS both devices: 1...5 fingers, eight directions, taps, holds, clicks and six-contact rejection")
+    }
+
+    static func corners() {
+        let cursor = CGPoint(x:940,y:740)
+        let locations: [(Corner,Double,Double)] = [
+            (.topLeft,0.14,0.86), (.topRight,0.86,0.86), (.bottomLeft,0.14,0.14), (.bottomRight,0.86,0.14)
+        ]
+        precondition(Corner.at([Point(1,0.25,0.75)]) == .topLeft)
+        precondition(Corner.at([Point(1,0.25,0.74)]) == nil && Corner.at([Point(1,0.5,0.1)]) == nil)
+        precondition(Corner.at([Point(1,0.13,0.12),Point(2,0.91,0.15)]) == nil)
+        for device in Surface.allCases {
+            let store = Store(preview:true)
+            store.select(device)
+            store.config.active = true
+            for count in 1...5 {
+                for (corner,x,y) in locations {
+                    let points = (0..<count).map { Point($0,x+Double($0)*0.016,y) }
+                    let click = GestureID(count,.click,corner:corner)
+                    let tap = GestureID(count,.tap,corner:corner)
+                    store.beginFind()
+                    store.process(device,points,1)
+                    store.process(device,[],1.11)
+                    precondition(store.current == tap && !store.finding)
+                    store.assign(.copy)
+                    store.beginFind()
+                    store.process(device,points,2)
+                    let secondary = !corner.left
+                    precondition(store.mouseEvent(secondary ? .rightMouseDown:.leftMouseDown,location:cursor,at:2.04,option:false))
+                    precondition(!store.mouseEvent(secondary ? .leftMouseUp:.rightMouseUp,location:cursor,at:2.05,option:false))
+                    precondition(store.mouseEvent(secondary ? .rightMouseUp:.leftMouseUp,location:cursor,at:2.10,option:false))
+                    store.process(device,[],2.16)
+                    precondition(store.current == click && store.lastID == click.id && !store.finding)
+                    store.assign(.previous)
+                    precondition(store.config.needsClickInput && !store.rule(click).requiresOption)
+                }
+            }
+            precondition(store.registered.count == 40)
+            let data = try! JSONEncoder().encode(store.config)
+            let decoded = try! JSONDecoder().decode(Preferences.self,from:data)
+            precondition(decoded == store.config)
+            store.search = "코너 클릭"
+            precondition(store.matches.count == 20)
+            store.search = "다섯 손가락 모서리 탭"
+            precondition(store.matches.count == 4)
+            store.search = "좌상단 클릭"
+            precondition(store.matches.count == 5)
+            store.search = ""
+            let center = [Point(1,0.5,0.5)], edge = [Point(1,0.1,0.85)]
+            let specific = GestureID(1,.click,corner:.topLeft)
+            store.process(device,center,3)
+            precondition(!store.mouseEvent(.leftMouseDown,location:cursor,at:3.04,option:false))
+            store.process(device,[],3.12)
+            store.change(GestureID(1,.click),BindingRule(action:.save))
+            store.change(GestureID(1,.tap),BindingRule(action:.paste))
+            for enabled in [true,false] {
+                store.change(specific,BindingRule(action:.previous,enabled:enabled))
+                store.change(GestureID(1,.tap,corner:.topLeft),BindingRule(action:.copy,enabled:enabled))
+                store.process(device,center,4)
+                store.process(device,edge,4.12)
+                // Moving the pointer into the corner must not latch an unassigned swipe.
+                precondition(!store.mouseEvent(.leftMouseDown,location:cursor,at:4.14,option:false))
+                precondition(!store.mouseEvent(.leftMouseUp,location:cursor,at:4.20,option:false))
+                store.process(device,[],4.23)
+                precondition(store.lastID == (enabled ? specific.id:"1.click"))
+                store.process(device,edge,5)
+                store.process(device,[],5.1)
+                precondition(store.lastID == (enabled ? "1.tap.topLeft":"1.tap"))
+            }
+            store.process(device,center,6)
+            precondition(!store.mouseEvent(.rightMouseDown,location:cursor,at:6.05,option:false))
+            precondition(store.pendingClick == nil)
+            store.process(device,[],6.13)
+        }
+        print("PASS corners: normalized center, primary/secondary pairing, discovery, search, priority, fallback and JSON")
+    }
+
     static func clicks(){
         let p=CGPoint(x:80,y:55)
         let fingers=[Point(1,0.25,0.54),Point(2,0.48,0.54),Point(3,0.72,0.54)]
@@ -142,7 +279,7 @@ enum Tests {
     static func forceClicks(){
         let p=CGPoint(x:100,y:90)
         let three=GestureID(3,.click)
-        for count in 1...4 {
+        for count in 1...5 {
             let g=GestureID(count,.forceClick)
             precondition(Surface.pad.gestures.contains(g) && !Surface.mouse.gestures.contains(g))
             let fingers=(0..<count).map {Point($0,0.13+Double($0)*0.19,0.40)}
@@ -159,9 +296,9 @@ enum Tests {
                 store.process(.pad,[],t+0.01)
             }
             store.beginFind()
-            down(1,count==3)
+            down(1,true)
             precondition(store.pressureStage(2,at:1.10))
-            up(1.23,count==3)
+            up(1.23,true)
             precondition(store.current==g && store.registered.isEmpty && !store.finding)
             store.assign(.minimizeHovered)
             precondition(store.config.needsClickInput && store.config.needsPressureInput && store.config.needsAccess)
@@ -226,18 +363,18 @@ enum Tests {
                 precondition(store.lastID==three.id)
             }
         }
-        print("PASS Force Click (1...4), discovery, pressure-only passthrough, hold, drag, single dispatch, mouse isolation")
+        print("PASS Force Click (1...5), discovery, pressure-only passthrough, hold, drag, single dispatch, mouse isolation")
     }
     static func groupedLibrary() {
         let store = Store(preview:true)
         for s in Surface.allCases {
             store.select(s)
-            let counts = s == .pad ? [1,2,3,4,5] : [2,3]
+            let counts = [1,2,3,4,5]
             precondition(store.groups.isEmpty && store.addGroups.map(\.count) == counts)
             store.showAll(true)
             precondition(store.groups.map(\.count) == counts)
             precondition(store.groups.flatMap(\.gestures) == s.gestures)
-            precondition(store.groups.map { $0.gestures.count } == (s == .pad ? [1,17,14,13,12] : [12,11]))
+            precondition(store.groups.map { $0.gestures.count } == (s == .pad ? [20,26,22,22,22] : [19,21,19,19,19]))
             precondition(store.groups.filter { store.isExpanded($0.count) }.map(\.count) == [store.current.count])
             let same = store.config
             store.choose(GestureID(2,.tipRight))
@@ -278,6 +415,8 @@ enum Tests {
         print("PASS finger groups, add menu, disclosure, search, keyboard traversal and unchanged bindings")
     }
     static func render(){
+        fingerGestures()
+        corners()
         groupedLibrary()
         clicks()
         forceClicks()
@@ -288,9 +427,9 @@ enum Tests {
         store.search="오른쪽"
         precondition(store.matches.contains(GestureID(2,.right)))
         store.search="";store.showAll(true)
-        precondition(store.matches.count == 57 && Surface.mouse.gestures.count==23)
+        precondition(store.matches.count == 112 && Surface.mouse.gestures.count==97)
         store.search="force click"
-        precondition(store.matches.count==4)
+        precondition(store.matches.count==5)
         store.search=""
         store.choose(GestureID(2,.tap));store.assign(.center)
         precondition(store.registered.count==1)
@@ -395,11 +534,19 @@ enum Tests {
         host.cacheDisplay(in:host.bounds,to:bitmap)
         try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/pad-groups.png"))
         store.search="포스 클릭"
-        precondition(store.matches.count == 4 && store.registered.isEmpty)
+        precondition(store.matches.count == 5 && store.registered.isEmpty)
         RunLoop.current.run(until:Date().addingTimeInterval(0.25))
         host.layoutSubtreeIfNeeded()
         host.cacheDisplay(in:host.bounds,to:bitmap)
         try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/force.png"))
+        store.reveal(.mouse,GestureID(1,.click,corner:.topRight))
+        store.search="코너 클릭"
+        store.message="기기 표면의 모서리를 클릭해 보세요."
+        RunLoop.current.run(until:Date().addingTimeInterval(0.25))
+        host.layoutSubtreeIfNeeded()
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/corner.png"))
+        store.reveal(.pad,GestureID(5,.tap,corner:.bottomLeft))
         let small=NSRect(x:0,y:0,width:916,height:620)
         window.setContentSize(small.size)
         host.frame=small

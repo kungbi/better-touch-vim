@@ -9,7 +9,8 @@ private func onFrame(_ kind:Int32,_ count:Int32,_ data:UnsafePointer<VTPoint>?,_
 }
 
 final class Store: ObservableObject {
-    static let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("VimTouch")
+    private static let support=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+    static let folder=support.appendingPathComponent(BetterTouchVim.beta ? "VimTouch Beta":"VimTouch")
     static let url=folder.appendingPathComponent("bindings.json")
     @Published var config=Preferences() {didSet {
         save()
@@ -80,14 +81,21 @@ final class Store: ObservableObject {
     init(preview:Bool=false) {
         mock=preview
         if preview {devices=3; return}
-        if FileManager.default.fileExists(atPath:Self.url.path) {
+        // A side-by-side build can read the installed mappings once. Keep its
+        // global actions off until explicitly enabled and save only in its own folder.
+        let seed=BetterTouchVim.beta && !FileManager.default.fileExists(atPath:Self.url.path)
+        let input=seed ? Self.support.appendingPathComponent("VimTouch/bindings.json"):Self.url
+        if FileManager.default.fileExists(atPath:input.path) {
             do {
-                config=try JSONDecoder().decode(Preferences.self,from:Data(contentsOf:Self.url))
+                var loaded=try JSONDecoder().decode(Preferences.self,from:Data(contentsOf:input))
+                if seed {loaded.active=false}
+                config=loaded
             }
-            catch {canSave=false;self.error="설정 파일을 읽지 못했어요. 기존 파일을 보존하고 임시 설정으로 실행 중이에요."}
+            catch {canSave=seed;self.error="설정 파일을 읽지 못했어요. 기존 파일을 보존하고 임시 설정으로 실행 중이에요."}
         }
         if registered.isEmpty && !config.mouse.mappings.isEmpty {surface = .mouse}
         if !rule(current).ready {current=registered.first ?? current}
+        if seed {showAll(true)}
     }
     func start() {
         if mock {return}
@@ -211,8 +219,15 @@ final class Store: ObservableObject {
             let group = "\(g.count)손가락"
             let swipe = g.motion.family == .swipe || g.motion.family == .diagonal
             let kind = swipe ? "쓸기" : g.tip ? "팁탭" : g.motion.label
-            let labels = [group + g.motion.label, group + kind, rule(g).title, g.id] +
+            var labels = [group + g.label, group + kind, rule(g).title, g.id] +
                 g.motion.keywords.split(separator:" ").map { group + $0 }
+            if let corner = g.corner {
+                for name in ["코너", "모서리", "corner"] {
+                    let action = name == "corner" ? g.motion.rawValue : g.motion.label
+                    labels += [group + name + action, corner.label + name + action, corner.shortName + name + action]
+                }
+                labels += [group + corner.label + g.motion.label, group + corner.shortName + g.motion.label]
+            }
             return labels.contains { $0.filter { !$0.isWhitespace }.lowercased().contains(q) }
         }
     }
@@ -259,7 +274,9 @@ final class Store: ObservableObject {
     func reveal(_ s:Surface,_ g:GestureID){
         select(s);search="";choose(g)
     }
-    func rule(_ g:GestureID)->BindingRule {config[surface].mappings[g.id] ?? BindingRule()}
+    func rule(_ g:GestureID)->BindingRule {
+        config[surface].mappings[g.id] ?? BindingRule(requiresOption:g.defaultsToOption)
+    }
     func change(_ g:GestureID,_ b:BindingRule){
         guard surface.gestures.contains(g),rule(g) != b else {return}
         lastSelection=(surface,g); previous=config
@@ -303,10 +320,9 @@ final class Store: ObservableObject {
         let pressed = pendingClick?.device==s || (!mock && NSEvent.pressedMouseButtons != 0)
         let profile=config[s], discover=finding
         guard let g=detectors[index].feed(pts,at:time,threshold:profile.distance,button:pressed,surface:s,
-                                         diagonalEnabled:{ gesture in
+                                         enabled:{ gesture in
             if discover { return true }
-            guard let rule=profile.mappings[gesture.id] else {return false}
-            return rule.ready && rule.enabled && (testing || !rule.requiresOption || NSEvent.modifierFlags.contains(.option))
+            return profile.candidate(gesture,option:testing || NSEvent.modifierFlags.contains(.option)) != nil
         }),
               s.gestures.contains(g) else {return}
         // Take the pointer location once when the gesture crosses its threshold.
@@ -323,7 +339,7 @@ final class Store: ObservableObject {
     // The second haptic stage can fall back to 1 or 0 before mouse-up.
     // Latch it for this single press and dispatch only when released.
     func pressureStage(_ stage:Int, at time:Double)->Bool {
-        guard let click=pendingClick, click.device == .pad, stage == 2,
+        guard let click=pendingClick, click.device == .pad, !click.secondary, stage == 2,
               !click.dragged, (0...1.8).contains(time-click.time) else {return false}
         if !click.deep {
             let d=detectors[Surface.pad.rawValue]
@@ -340,24 +356,27 @@ final class Store: ObservableObject {
     // Never run cross-process AX calls synchronously inside the event tap.
     func mouseEvent(_ type:CGEventType,location:CGPoint,at time:Double,option:Bool)->Bool {
         let testing=mock || NSApp.isActive
-        if type == .leftMouseDown {
+        let secondary = type == .rightMouseDown || type == .rightMouseUp || type == .rightMouseDragged
+        if let click=pendingClick, click.secondary != secondary {return false}
+        if type == .leftMouseDown || type == .rightMouseDown {
             pendingClick=nil
             guard (testing || (active && trusted && !finding)), !settings,!recording,!confirmReset,
                   let s=CapturedClick.source(detectors,at:time) else{return false}
             let count=detectors[s.rawValue].downCount
             detectors[s.rawValue].hadButton=true
-            func candidate(_ motion:Motion)->BindingRule? {
-                let gesture=GestureID(count,motion)
-                guard s.gestures.contains(gesture),let rule=config[s].mappings[gesture.id],
-                      rule.ready,rule.enabled,testing || !rule.requiresOption || option else{return nil}
-                return rule
-            }
-            let normal=candidate(.click)
-            let force=candidate(.forceClick)
+            let profile=config[s]
             let discovery=testing && finding
-            let preview=testing && !discovery && surface == .pad && s == .pad && current == GestureID(count,.forceClick)
+            let gesture=GestureID(count,.click).resolvingCorner(at:detectors[s.rawValue].contacts) {
+                discovery || profile.candidate($0,option:testing || option) != nil
+            }
+            // An ordinary right-click must still open context menus.
+            if secondary && count == 1 && gesture.corner == nil {return false}
+            let normal=profile.candidate(gesture,option:testing || option)
+            let forceGesture=GestureID(count,.forceClick)
+            let force=secondary || s != .pad ? nil : profile.candidate(forceGesture,option:testing || option)
+            let preview=testing && !secondary && !discovery && surface == .pad && s == .pad && current == forceGesture
             guard normal != nil || force != nil || discovery || preview else{return false}
-            var click=CapturedClick(device:s,origin:location,time:time,count:count,normal:normal,force:force,
+            var click=CapturedClick(device:s,origin:location,time:time,normalGesture:gesture,secondary:secondary,normal:normal,force:force,
                                     testing:testing,discovery:discovery,preview:preview)
             if !mock, !discovery, active, trusted,
                normal?.action.targetsPointer == true || force?.action.targetsPointer == true {
@@ -367,11 +386,11 @@ final class Store: ObservableObject {
             return click.consumesButton
         }
         guard let click=pendingClick else{return false}
-        if type == .leftMouseDragged {
+        if type == .leftMouseDragged || type == .rightMouseDragged {
             if !click.stationary(location) {pendingClick?.dragged=true}
             return click.consumesButton
         }
-        guard type == .leftMouseUp else{return false}
+        guard type == .leftMouseUp || type == .rightMouseUp else{return false}
         pendingClick=nil
         if click.completed(location,at:time), testing==click.testing {
             finishClick(click,option:option,at:time)

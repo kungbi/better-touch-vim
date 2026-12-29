@@ -1,22 +1,29 @@
 import AppKit
 import ApplicationServices
 
-// The contact stream tells us the device and finger count. Only a real primary
-// button event can begin a click. Keep the matching down/up pair together.
+// Match a physical button pair to the contacts present at mouse-down. macOS
+// can report a two-finger press or a press on the right as a secondary click.
 struct CapturedClick {
     let device:Surface
     let origin:CGPoint
     let time:Double
-    let count:Int
+    let normalGesture:GestureID
+    let secondary:Bool
+    var count:Int {normalGesture.count}
     let normal:BindingRule?
     let force:BindingRule?
     let testing:Bool
     let discovery:Bool
     let preview:Bool
     // A force-only binding must leave ordinary clicks, selection and drags usable.
-    var consumesButton:Bool {normal != nil || (discovery && count == 3)}
+    var consumesButton:Bool {
+        if discovery {return true}
+        // Keep the editor operable even with a global single-finger mapping.
+        if testing && count == 1 {return false}
+        return normal != nil
+    }
     var deep=false
-    var gesture:GestureID {GestureID(count,deep ? .forceClick:.click)}
+    var gesture:GestureID {deep ? GestureID(count,.forceClick) : normalGesture}
     var rule:BindingRule? {deep ? force:normal}
     var overviewPress: MissionControl.Press?
     var dragged=false
@@ -45,7 +52,6 @@ struct CapturedClick {
             return d.downCount>0 && now-d.last<=0.14
         }
         guard active.count==1,let device=active.first,detectors[device.rawValue].eligibleForClick(at:now) else{return nil}
-        guard device == .pad || detectors[device.rawValue].downCount == 3 else {return nil}
         return device
     }
 }
@@ -63,7 +69,8 @@ final class ClickInput {
     func start(_ store:Store){
         self.store=store
         // Editor-only testing works before Accessibility has been granted.
-        local=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseUp,.leftMouseDragged,.pressure]){[weak self] e in
+        local=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseUp,.leftMouseDragged,
+                                                       .rightMouseDown,.rightMouseUp,.rightMouseDragged,.pressure]){[weak self] e in
             guard let self,!self.installed,NSApp.isActive else{return e}
             if e.type == .pressure {
                 let now=Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))*1e-9
@@ -84,7 +91,7 @@ final class ClickInput {
             if installed {return}
         }
         detach()
-        let types:[CGEventType]=[.leftMouseDown,.leftMouseUp,.leftMouseDragged]
+        let types:[CGEventType]=[.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.rightMouseUp,.rightMouseDragged]
         let buttons=types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         // The session tap wraps pressure notifications in a gesture event (29)
         // on macOS 27. AppKit decodes its subtype as pressure (34).
@@ -116,7 +123,7 @@ final class ClickInput {
         let isGesture = kind == NSEvent.EventType.gesture.rawValue || kind == NSEvent.EventType.pressure.rawValue
         var suppress=false
         if let proxy,let click=store.pendingClick,let down=click.deferredDown,
-           event.type != .leftMouseDown {
+           isGesture || event.type == .leftMouseDragged || event.type == .leftMouseUp {
             let moved = !isGesture && !click.stationary(event.location)
             switch click.delivery(hit:click.overviewPress?.first,moved:moved,released:event.type == .leftMouseUp) {
             case .wait:

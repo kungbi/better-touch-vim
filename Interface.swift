@@ -48,6 +48,7 @@ struct KeyCap:View {
 struct ToolbarView:View {
     @Environment(\.ink) private var ink
     @ObservedObject var store:Store
+    private var sideWidth:CGFloat {BetterTouchVim.beta ? 255:225}
     var body:some View {
         HStack(spacing:8){
             HStack(spacing:7) {
@@ -55,7 +56,7 @@ struct ToolbarView:View {
                     .frame(width:36,height:36).accessibilityHidden(true)
                 Text(BetterTouchVim.displayName).font(mono(18,.bold)).tracking(-0.55)
                     .lineLimit(1).minimumScaleFactor(0.90)
-            }.frame(width:225,alignment:.leading)
+            }.frame(width:sideWidth,alignment:.leading)
             Spacer(minLength:0)
             HStack(spacing:3) {
                 ForEach(Surface.allCases){ s in
@@ -81,7 +82,7 @@ struct ToolbarView:View {
                 Divider().frame(height:20).padding(.horizontal,3)
                 Button {store.settings=true} label:{Image(systemName:"gearshape").font(.system(size:16))}.buttonStyle(ToolButton())
                     .help("설정  ⌘,").accessibilityLabel("편집기 설정")
-            }.frame(width:225,alignment:.trailing)
+            }.frame(width:sideWidth,alignment:.trailing)
         }.padding(.horizontal,20).padding(.bottom,10).frame(height:57).background(ink.surface)
     }
 }
@@ -165,7 +166,11 @@ struct StatusLine:View {
             }
             Text("h l  기기   j k  이동").font(mono(11)).foregroundStyle(ink.muted)
             Divider().frame(height:14)
-            UpdateStatus().fixedSize().padding(.trailing,10)
+            if BetterTouchVim.beta {
+                Text("v\(Updates.shared.version) Beta").font(mono(12,.medium)).foregroundStyle(ink.muted).padding(.trailing,10)
+            } else {
+                UpdateStatus().fixedSize().padding(.trailing,10)
+            }
         }.frame(height:32).background(ink.raised)
     }
 }
@@ -236,21 +241,26 @@ struct SettingsPanel:View {
             Slider(value:Binding(get:{store.config[store.surface].distance},set:{store.config[store.surface].distance=$0}),in:0.08...0.32,step:0.01)
             Text("값이 작을수록 짧은 움직임에도 반응해요. 기기별로 따로 저장돼요.").foregroundStyle(ink.muted)
             Divider()
-            VStack(alignment:.leading,spacing:10) {
-                HStack {
-                    Label("업데이트", systemImage:"arrow.triangle.2.circlepath").font(.headline)
-                    Text("v" + updates.version).font(mono(12)).foregroundStyle(ink.muted)
-                    Spacer()
-                    Button("지금 확인…") {
-                        store.settings = false
-                        DispatchQueue.main.async { updates.check() }
-                    }.disabled(!updates.canCheck)
+            if BetterTouchVim.beta {
+                Text("Beta 설정은 따로 저장돼요. 중복 실행을 피하려면 한 버전에서만 제스처 실행을 켜세요.")
+                    .foregroundStyle(ink.muted).font(.callout).fixedSize(horizontal:false,vertical:true)
+            } else {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        Label("업데이트", systemImage:"arrow.triangle.2.circlepath").font(.headline)
+                        Text("v" + updates.version).font(mono(12)).foregroundStyle(ink.muted)
+                        Spacer()
+                        Button("지금 확인…") {
+                            store.settings = false
+                            DispatchQueue.main.async { updates.check() }
+                        }.disabled(!updates.canCheck)
+                    }
+                    Toggle("하루 한 번 자동으로 확인", isOn:Binding(
+                        get:{ updates.automatic }, set:{ updates.setAutomatic($0) }
+                    )).toggleStyle(.switch).controlSize(.small)
+                    Text("새 버전이 있으면 알려드려요. 설치는 직접 선택할 수 있어요.")
+                        .foregroundStyle(ink.muted).font(.callout)
                 }
-                Toggle("하루 한 번 자동으로 확인", isOn:Binding(
-                    get:{ updates.automatic }, set:{ updates.setAutomatic($0) }
-                )).toggleStyle(.switch).controlSize(.small)
-                Text("새 버전이 있으면 알려드려요. 설치는 직접 선택할 수 있어요.")
-                    .foregroundStyle(ink.muted).font(.callout)
             }
             Divider()
             HStack {

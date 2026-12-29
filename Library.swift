@@ -55,8 +55,12 @@ struct Library:View {
                             }
                         }.padding(.horizontal,10).padding(.bottom,8)
                     }
-                    .onChange(of:store.current,initial:true){_,g in proxy.scrollTo(g.id)}
-                    .onChange(of:store.allGestures){_,_ in proxy.scrollTo(store.current.id)}
+                    .onChange(of:store.current,initial:true){previous,g in
+                        if previous.count == g.count && previous != g {proxy.scrollTo(g.id)}
+                        else {revealSelection(proxy)}
+                    }
+                    .onChange(of:store.allGestures){_,_ in revealSelection(proxy)}
+                    .onChange(of:store.surface){_,_ in revealSelection(proxy)}
                 }
             }
             Hairline()
@@ -71,6 +75,10 @@ struct Library:View {
                 .help("다음 손짓을 인식해 해당 제스처를 선택합니다. 저장된 동작은 실행되지 않아요.")
         }.background(ink.surface)
     }
+    private func revealSelection(_ proxy:ScrollViewProxy) {
+        // Wait for the new device's expanded sections to be laid out.
+        DispatchQueue.main.async {proxy.scrollTo(store.current.id,anchor:.center)}
+    }
     var addMenu:some View {
         Menu {
             if store.available.isEmpty {Text("모든 제스처가 등록됐어요")}
@@ -79,7 +87,7 @@ struct Library:View {
                     ForEach(group.gestures) { g in
                         if group.startsNewFamily(g) { Divider() }
                         Button {store.reveal(store.surface,g)} label:{
-                            Label(g.motion.label,systemImage:g.motion.icon)
+                            Label(g.label,systemImage:g.icon)
                         }
                     }
                 }
@@ -168,10 +176,10 @@ struct LibraryRow:View {
         let selected=g==store.current, detected=store.lastID==g.id
         Button {store.choose(g)} label:{
             HStack(spacing:8){
-                Image(systemName:g.motion.icon).font(.system(size:b.ready ? 15:13,weight:.semibold)).frame(width:28,height:b.ready ? 28:24)
+                Image(systemName:g.icon).font(.system(size:b.ready ? 15:13,weight:.semibold)).frame(width:28,height:b.ready ? 28:24)
                     .foregroundStyle(tint).background(RoundedRectangle(cornerRadius:9).fill(tint.opacity(0.105)))
                 VStack(alignment:.leading,spacing:4) {
-                    Text(g.motion.label).font(.system(size:13,weight:b.ready ? .semibold:.medium)).lineLimit(1).minimumScaleFactor(0.83).allowsTightening(true)
+                    Text(g.label).font(.system(size:13,weight:b.ready ? .semibold:.medium)).lineLimit(1).minimumScaleFactor(0.83).allowsTightening(true)
                     if b.ready {
                         Text((b.requiresOption ? "⌥  ":"")+b.title).font(.system(size:12)).foregroundStyle(selected ? (ink.dracula ? ink.text:ink.accent):ink.muted).lineLimit(1)
                     }
@@ -190,7 +198,7 @@ struct LibraryRow:View {
             .overlay(RoundedRectangle(cornerRadius:10).stroke(selected ? ink.accent.opacity(0.27):Color.clear))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{hover=$0}
-        .accessibilityLabel("\(g.count)손가락 \(g.motion.label) \(b.title)")
+        .accessibilityLabel("\(g.count)손가락 \(g.label) \(b.title)")
         .contextMenu {
             Button("동작 편집"){store.choose(g)}
             Button("단축키 지정…"){store.choose(g);store.assign(.shortcut)}
